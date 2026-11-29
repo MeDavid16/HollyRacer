@@ -15,6 +15,8 @@
 #include "Engine/ExponentialHeightFog.h"
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Engine/PostProcessVolume.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
 
 namespace
 {
@@ -22,6 +24,16 @@ namespace
 	const TCHAR* SurfaceMatPath = TEXT("/Game/HollyRacer/Materials/M_HR_Surface.M_HR_Surface"); // created by Content/Python/hr_setup.py
 	const TCHAR* FallbackMatPath = TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial");
 	const FName EnvTag(TEXT("HREnvironment"));
+	// Free Quixel Megascans / Megaplants from Fab (added through the editor's Fab panel). Used when present; otherwise the
+	// tinted placeholder surfaces are used, so the project still runs on a machine that hasn't downloaded them.
+	const TCHAR* FabRoadPath = TEXT("/Game/Fab/Megascans/Surfaces/Asphalt_Road_tiggcjdo/High/tiggcjdo_tier_1/Materials/MI_tiggcjdo.MI_tiggcjdo");
+	const TCHAR* FabGrassPath = TEXT("/Game/Fab/Megascans/Surfaces/Grass_pe1jvwp0/High/pe1jvwp0_tier_1/Materials/MI_pe1jvwp0.MI_pe1jvwp0");
+	const TCHAR* FabTreePaths[] = {
+		TEXT("/Game/Megaplant_Library/Tree_Black_Alder/Tree_Black_Alder_01/Tree_Black_Alder_01_A.Tree_Black_Alder_01_A"),
+		TEXT("/Game/Megaplant_Library/Tree_Black_Alder/Tree_Black_Alder_01/Tree_Black_Alder_01_B.Tree_Black_Alder_01_B"),
+		TEXT("/Game/Megaplant_Library/Tree_Black_Alder/Tree_Black_Alder_01/Tree_Black_Alder_01_C.Tree_Black_Alder_01_C"),
+		TEXT("/Game/Megaplant_Library/Tree_Black_Alder/Tree_Black_Alder_01/Tree_Black_Alder_01_D.Tree_Black_Alder_01_D") };
+	bool IsGreen(const FHRTrackTheme& Th) { return Th.Ground == TEXT("grass") || Th.Ground == TEXT("moss") || Th.Ground == TEXT("river"); }
 
 	FLinearColor Haze(const FLinearColor& C, const FLinearColor& Fog, float T) { return FMath::Lerp(C, Fog, T); }
 }
@@ -128,9 +140,12 @@ void AHRTrackActor::BuildRoad()
 			S.V.Add(FVector(A.X * M, A.Y * M, ZA * M)); S.V.Add(FVector(B.X * M, B.Y * M, ZB * M));
 			const FVector Up = (ZA == ZB) ? FVector::UpVector : FVector(-T.Right(k) * FMath::Sign(LatA), 0).GetSafeNormal();
 			S.Nrm.Add(Up); S.Nrm.Add(Up);
-			S.UV.Add(FVector2D(0, Dist * VScale)); S.UV.Add(FVector2D(1, Dist * VScale));
+			// UVs in world meters / tile size, so scanned textures keep their real-world scale
+			if (ZA == ZB) { S.UV.Add(FVector2D(LatA * VScale, Dist * VScale)); S.UV.Add(FVector2D(LatB * VScale, Dist * VScale)); }
+			else { S.UV.Add(FVector2D(ZA * VScale, Dist * VScale)); S.UV.Add(FVector2D(ZB * VScale, Dist * VScale)); }
 			S.C.Add(FLinearColor::White); S.C.Add(FLinearColor::White);
-			const FVector Tg(T.Tan[k], 0); S.Tan.Add(FProcMeshTangent(Tg, false)); S.Tan.Add(FProcMeshTangent(Tg, false));
+			const FVector Tg = (ZA == ZB) ? FVector(T.Right(k), 0) : FVector(0, 0, ZB > ZA ? 1 : -1); // tangent = +U direction
+			S.Tan.Add(FProcMeshTangent(Tg, false)); S.Tan.Add(FProcMeshTangent(Tg, false));
 			Dist += T.Step;
 		}
 		for (int32 i = 0; i < To - From; ++i)
@@ -141,19 +156,19 @@ void AHRTrackActor::BuildRoad()
 	};
 
 	FStrip Road, CurbA, CurbB, Shoulder, Walls, Line;
-	AddRibbon(Road, -HW, HW, 0.02f, 0.02f, 0, N, 1.f / 24.f);
+	AddRibbon(Road, -HW, HW, 0.02f, 0.02f, 0, N, 1.f / 4.f);
 	// curbs alternate colour every 4 samples (~8 m), on both sides
 	for (int32 i = 0; i < N; i += 4)
 	{
 		FStrip& S = ((i / 4) % 2) ? CurbB : CurbA;
-		AddRibbon(S, HW, HW + CurbW, 0.04f, 0.04f, i, FMath::Min(i + 4, N), 0.1f);
-		AddRibbon(S, -HW - CurbW, -HW, 0.04f, 0.04f, i, FMath::Min(i + 4, N), 0.1f);
+		AddRibbon(S, HW, HW + CurbW, 0.04f, 0.04f, i, FMath::Min(i + 4, N), 0.5f);
+		AddRibbon(S, -HW - CurbW, -HW, 0.04f, 0.04f, i, FMath::Min(i + 4, N), 0.5f);
 	}
-	AddRibbon(Shoulder, HW + CurbW, WD, 0.015f, 0.015f, 0, N, 1.f / 12.f);
-	AddRibbon(Shoulder, -WD, -HW - CurbW, 0.015f, 0.015f, 0, N, 1.f / 12.f);
+	AddRibbon(Shoulder, HW + CurbW, WD, 0.015f, 0.015f, 0, N, 1.f / 3.f);
+	AddRibbon(Shoulder, -WD, -HW - CurbW, 0.015f, 0.015f, 0, N, 1.f / 3.f);
 	// walls: vertical ribbons (LatA == LatB, Z differs)
-	AddRibbon(Walls, WD, WD, 0.f, WallH, 0, N, 0.1f);
-	AddRibbon(Walls, -WD, -WD, WallH, 0.f, 0, N, 0.1f);
+	AddRibbon(Walls, WD, WD, 0.f, WallH, 0, N, 0.5f);
+	AddRibbon(Walls, -WD, -WD, WallH, 0.f, 0, N, 0.5f);
 	// start/finish line across the road at sample 0
 	AddRibbon(Line, -HW, HW, 0.03f, 0.03f, 0, 1, 0.5f);
 
@@ -173,12 +188,24 @@ void AHRTrackActor::BuildRoad()
 		return L > 1e-4f ? C * (Target / L) : FLinearColor(Target, Target, Target);
 	};
 	const FLinearColor RoadC = Albedo(Th.Road, 0.09f, 0.16f, 0.6f), GroundC = Albedo(Th.GroundColor, 0.08f, 0.2f, 0.75f);
-	Commit(0, Road, MakeMat(RoadMaterial, RoadC, RoadRough, Th.bWet ? 0.1f : 0.f));
+	// big ground quad (replaces the 1 m engine plane, which stretched textures over kilometres)
+	FStrip GroundQ;
+	{
+		const FVector2D Ctr = T.Bounds.GetCenter(); const float Half = (FMath::Max(T.Bounds.GetSize().X, T.Bounds.GetSize().Y) + 6000.f) * 0.5f, Tile = 4.f;
+		const FVector2D Cn[4] = { Ctr + FVector2D(-Half, -Half), Ctr + FVector2D(Half, -Half), Ctr + FVector2D(-Half, Half), Ctr + FVector2D(Half, Half) };
+		for (const FVector2D& Q : Cn) { GroundQ.V.Add(FVector(Q.X * M, Q.Y * M, -2.f)); GroundQ.Nrm.Add(FVector::UpVector); GroundQ.UV.Add(FVector2D(Q.Y / Tile, Q.X / Tile)); GroundQ.C.Add(FLinearColor::White); GroundQ.Tan.Add(FProcMeshTangent(FVector(0, 1, 0), false)); }
+		GroundQ.I.Append({ 0, 2, 1, 2, 3, 1 }); // same front-face order as the ribbons (faces +Z)
+	}
+	UMaterialInterface* FabRoad = RoadMaterial ? RoadMaterial.Get() : LoadObject<UMaterialInterface>(nullptr, FabRoadPath);
+	UMaterialInterface* FabGround = GroundMaterial ? GroundMaterial.Get() : (IsGreen(Th) ? LoadObject<UMaterialInterface>(nullptr, FabGrassPath) : nullptr);
+	UMaterialInterface* GroundMat = MakeMat(FabGround, GroundC, 0.95f);
+	Commit(0, Road, MakeMat(FabRoad, RoadC, RoadRough, Th.bWet ? 0.1f : 0.f));
 	Commit(1, CurbA, MakeMat(nullptr, Th.CurbA, 0.6f));
 	Commit(2, CurbB, MakeMat(nullptr, Th.CurbB, 0.6f));
-	Commit(3, Shoulder, MakeMat(GroundMaterial, GroundC, 0.95f));
+	Commit(3, Shoulder, GroundMat);
 	Commit(4, Walls, MakeMat(nullptr, Th.Wall, 0.5f, Th.WallType == TEXT("rail") ? 0.8f : 0.f));
 	Commit(5, Line, MakeMat(nullptr, FLinearColor(0.9f, 0.9f, 0.9f), 0.5f));
+	Commit(6, GroundQ, GroundMat);
 }
 
 // Placeholder scenery from engine basic shapes so every track looks like a place. Swap for Fab/Megascans assets later (see README).
@@ -189,11 +216,6 @@ void AHRTrackActor::BuildScenery()
 	const FVector2D Ctr = T.Bounds.GetCenter(); const float Ext = FMath::Max(T.Bounds.GetSize().X, T.Bounds.GetSize().Y);
 	const bool bCity = Th.Ground == TEXT("city"), bSnow = Th.Ground == TEXT("snow"), bSand = Th.Ground == TEXT("sand");
 
-	// ground plane (Plane mesh is 1 m x 1 m)
-	const float GL = Th.GroundColor.GetLuminance(); const FLinearColor GroundC = GL > 1e-4f ? FMath::Lerp(FLinearColor(GL, GL, GL), Th.GroundColor, 0.75f) * (FMath::Clamp(GL, 0.08f, 0.2f) / GL) : Th.GroundColor;
-	UInstancedStaticMeshComponent* Ground = MakeISM(TEXT("Ground"), TEXT("/Engine/BasicShapes/Plane.Plane"), MakeMat(GroundMaterial, GroundC, 0.95f), false);
-	Ground->AddInstance(FTransform(FRotator::ZeroRotator, FVector(Ctr.X * M, Ctr.Y * M, -2.f), FVector((Ext + 6000.f), (Ext + 6000.f), 1.f)));
-	SceneryISMs.Add(Ground);
 
 	auto FarFromRoad = [&](const FVector2D& P, float Min) { const int32 I = T.NearestGlobal(P); return FVector2D::Distance(T.P[I], P) > Min; };
 
@@ -219,10 +241,34 @@ void AHRTrackActor::BuildScenery()
 		const FLinearColor Leaf = bSnow ? FLinearColor(0.08f, 0.16f, 0.1f) : bSand ? FLinearColor(0.12f, 0.35f, 0.08f) : FLinearColor(0.06f, 0.22f, 0.05f);
 		UInstancedStaticMeshComponent* Trunk = MakeISM(TEXT("Trunks"), TEXT("/Engine/BasicShapes/Cylinder.Cylinder"), MakeMat(nullptr, FLinearColor(0.12f, 0.07f, 0.04f), 0.9f));
 		UInstancedStaticMeshComponent* Crown = MakeISM(bSand ? TEXT("Palms") : TEXT("Crowns"), bSand ? TEXT("/Engine/BasicShapes/Sphere.Sphere") : TEXT("/Engine/BasicShapes/Cone.Cone"), MakeMat(nullptr, Leaf, 0.85f));
+		// Photo-scanned Megaplants near the track (green themes), simple shapes only as distant filler
+		TArray<UObject*> RealTrees;
+		if (IsGreen(Th)) for (const TCHAR* TP : FabTreePaths) if (UObject* Obj = LoadObject<UObject>(nullptr, TP)) RealTrees.Add(Obj);
+		const float NearBand = RealTrees.Num() ? 70.f : 0.f;
+		int32 Placed = 0;
+		for (int32 n = 0; n < 400 && RealTrees.Num() && Placed < 180; ++n)
+		{
+			const int32 i = R.RandRange(0, T.Num() - 1); const float Side = R.FRand() < 0.5f ? -1.f : 1.f;
+			const FVector2D P = T.PointAt(i, Side * (T.WallDist + 6.f + R.FRand() * (NearBand - 6.f)));
+			if (!FarFromRoad(P, T.WallDist + 5.f)) continue;
+			UObject* Asset = RealTrees[R.RandRange(0, RealTrees.Num() - 1)];
+			const FTransform Xf(FRotator(0, R.FRand() * 360.f, 0), FVector(P.X * M, P.Y * M, 0), FVector(0.8f + R.FRand() * 0.45f));
+			UPrimitiveComponent* C = nullptr;
+			if (USkeletalMesh* SK = Cast<USkeletalMesh>(Asset))
+			{
+				USkeletalMeshComponent* S = NewObject<USkeletalMeshComponent>(this);
+				S->SetSkeletalMeshAsset(SK); S->SetComponentTickEnabled(false); S->bEnableUpdateRateOptimizations = true; C = S;
+			}
+			else if (UStaticMesh* SM = Cast<UStaticMesh>(Asset)) { UStaticMeshComponent* S = NewObject<UStaticMeshComponent>(this); S->SetStaticMesh(SM); C = S; }
+			if (!C) continue;
+			C->CreationMethod = EComponentCreationMethod::UserConstructionScript;
+			C->SetCollisionEnabled(ECollisionEnabled::NoCollision); C->SetupAttachment(Root); C->SetRelativeTransform(Xf);
+			C->RegisterComponent(); AddInstanceComponent(C); ++Placed;
+		}
 		for (int32 n = 0; n < 900; ++n)
 		{
 			const int32 i = R.RandRange(0, T.Num() - 1); const float Side = R.FRand() < 0.5f ? -1.f : 1.f;
-			const FVector2D P = T.PointAt(i, Side * (T.WallDist + 4.f + R.FRand() * 160.f));
+			const FVector2D P = T.PointAt(i, Side * (T.WallDist + 4.f + NearBand + R.FRand() * 160.f));
 			if (!FarFromRoad(P, T.WallDist + 3.f)) continue;
 			const float S = 0.7f + R.FRand() * 0.9f, H = (bSand ? 9.f : 6.f) * S;
 			Trunk->AddInstance(FTransform(FRotator(0, R.FRand() * 360.f, 0), FVector(P.X * M, P.Y * M, H * M * 0.5f), FVector(0.5f * S, 0.5f * S, H)));
