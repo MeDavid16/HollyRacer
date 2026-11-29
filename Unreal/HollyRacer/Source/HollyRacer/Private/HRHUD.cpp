@@ -16,7 +16,7 @@ namespace
 void AHRHUD::Panel(float X, float Y, float W, float H, const FLinearColor& C)
 {
 	FCanvasTileItem Tile(FVector2D(X, Y), FVector2D(W, H), C);
-	Tile.BlendMode = SE_BLEND_Translucent;
+	Tile.BlendMode = SE_BLEND_AlphaBlend;
 	Canvas->DrawItem(Tile);
 }
 
@@ -52,7 +52,7 @@ void AHRHUD::DrawHUD()
 	for (int32 i = 0; i < R.Num(); ++i)
 	{
 		const FHRKart& K = Sim.Karts[R[i]]; const FHRRacerDef& Rc = D->Racers[K.Racer];
-		Panel(Pad, Y, 240 * UI, 30 * UI, K.bPlayer ? FLinearColor(1.f, 0.82f, 0.25f, 0.9f) : FLinearColor(0.07f, 0.05f, 0.16f, 0.7f));
+		Panel(Pad, Y, 240 * UI, 30 * UI, K.bPlayer ? FLinearColor(1.f, 0.82f, 0.25f, 0.9f) : FLinearColor(0.015f, 0.01f, 0.04f, 0.85f));
 		Panel(Pad + 30 * UI, Y + 9 * UI, 12 * UI, 12 * UI, Rc.Color);
 		const FLinearColor TC = K.bPlayer ? FLinearColor(0.08f, 0.05f, 0.15f) : FLinearColor::White;
 		Text(FString::Printf(TEXT("%d"), i + 1), Pad + 8 * UI, Y + 3 * UI, TC, 0.7f);
@@ -70,7 +70,7 @@ void AHRHUD::DrawHUD()
 
 	// item slot
 	const float IX = W - 200 * UI;
-	Panel(IX, Pad, 176 * UI, 120 * UI, FLinearColor(0.16f, 0.1f, 0.35f, 0.85f));
+	Panel(IX, Pad, 176 * UI, 120 * UI, FLinearColor(0.04f, 0.02f, 0.1f, 0.9f));
 	if (P.Item != EHRItem::None)
 	{
 		const FString Name = P.RouletteT > 0 ? FString(TEXT("? ? ?")) : FString(HRItemName(P.Item));
@@ -93,7 +93,7 @@ void AHRHUD::DrawHUD()
 		const FVector2D O(Pad + 10 * UI, H - Pad - Size - 10 * UI);
 		// rotate so +X (forward) points up on screen
 		auto Map = [&](const FVector2D& Q) { const FVector2D L = (Q - B.Min) * Sc; return FVector2D(O.X + L.Y, O.Y + Size - L.X); };
-		Panel(O.X - 10 * UI, O.Y - 10 * UI, Size + 20 * UI, Size + 20 * UI, FLinearColor(0.07f, 0.05f, 0.16f, 0.55f));
+		Panel(O.X - 10 * UI, O.Y - 10 * UI, Size + 20 * UI, Size + 20 * UI, FLinearColor(0.015f, 0.01f, 0.04f, 0.75f));
 		const int32 N = Sim.Track.Num();
 		for (int32 i = 0; i < N; i += 4) { const FVector2D A = Map(Sim.Track.P[i]), C = Map(Sim.Track.P[(i + 4) % N]); DrawLine(A.X, A.Y, C.X, C.Y, FLinearColor::White, 4.f * UI); }
 		for (int32 i = 0; i < Sim.Karts.Num(); ++i) { const FVector2D Q = Map(Sim.Karts[i].Pos); const float S = (Sim.Karts[i].bPlayer ? 14 : 9) * UI; Panel(Q.X - S / 2, Q.Y - S / 2, S, S, D->Racers[Sim.Karts[i].Racer].Color); }
@@ -125,7 +125,7 @@ void AHRHUD::DrawHUD()
 	if (Sim.IsFinished() || P.bFinished)
 	{
 		const float PW = 620 * UI, PX = (W - PW) * 0.5f, PY = H * 0.16f;
-		Panel(PX, PY, PW, (110 + 40 * R.Num()) * UI, FLinearColor(0.07f, 0.05f, 0.16f, 0.92f));
+		Panel(PX, PY, PW, (110 + 40 * R.Num()) * UI, FLinearColor(0.015f, 0.01f, 0.04f, 0.94f));
 		Text(TEXT("RESULTS"), W * 0.5f, PY + 14 * UI, Gold, 1.6f, true);
 		float RY = PY + 80 * UI;
 		for (int32 i = 0; i < R.Num(); ++i)

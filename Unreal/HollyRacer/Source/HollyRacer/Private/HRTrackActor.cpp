@@ -136,7 +136,7 @@ void AHRTrackActor::BuildRoad()
 		for (int32 i = 0; i < To - From; ++i)
 		{
 			const int32 a = Base + i * 2; // a = A_i, a+1 = B_i, a+2 = A_i+1, a+3 = B_i+1
-			S.I.Append({ a, a + 2, a + 1, a + 1, a + 2, a + 3 });
+			S.I.Append({ a, a + 1, a + 2, a + 1, a + 3, a + 2 }); // Unreal front faces: this order faces +Z for LatA < LatB
 		}
 	};
 
@@ -163,10 +163,20 @@ void AHRTrackActor::BuildRoad()
 		Mesh->SetMaterial(Section, Mat);
 	};
 	const float RoadRough = Th.bWet ? 0.25f : 0.85f;
-	Commit(0, Road, MakeMat(RoadMaterial, Th.Road, RoadRough, Th.bWet ? 0.1f : 0.f));
+	// Physically based albedo: real asphalt reflects ~8-15% of light, grass ~15-25%. The browser palette was tuned for
+	// a stylised renderer, so clamp it into realistic ranges or Lumen renders the road pitch black and grass neon.
+	auto Albedo = [](FLinearColor C, float MinL, float MaxL, float Sat)
+	{
+		const float L = C.GetLuminance(); const FLinearColor Grey(L, L, L);
+		C = FMath::Lerp(Grey, C, Sat);
+		const float Target = FMath::Clamp(L, MinL, MaxL);
+		return L > 1e-4f ? C * (Target / L) : FLinearColor(Target, Target, Target);
+	};
+	const FLinearColor RoadC = Albedo(Th.Road, 0.09f, 0.16f, 0.6f), GroundC = Albedo(Th.GroundColor, 0.08f, 0.2f, 0.75f);
+	Commit(0, Road, MakeMat(RoadMaterial, RoadC, RoadRough, Th.bWet ? 0.1f : 0.f));
 	Commit(1, CurbA, MakeMat(nullptr, Th.CurbA, 0.6f));
 	Commit(2, CurbB, MakeMat(nullptr, Th.CurbB, 0.6f));
-	Commit(3, Shoulder, MakeMat(GroundMaterial, Th.GroundColor, 0.95f));
+	Commit(3, Shoulder, MakeMat(GroundMaterial, GroundC, 0.95f));
 	Commit(4, Walls, MakeMat(nullptr, Th.Wall, 0.5f, Th.WallType == TEXT("rail") ? 0.8f : 0.f));
 	Commit(5, Line, MakeMat(nullptr, FLinearColor(0.9f, 0.9f, 0.9f), 0.5f));
 }
@@ -180,7 +190,8 @@ void AHRTrackActor::BuildScenery()
 	const bool bCity = Th.Ground == TEXT("city"), bSnow = Th.Ground == TEXT("snow"), bSand = Th.Ground == TEXT("sand");
 
 	// ground plane (Plane mesh is 1 m x 1 m)
-	UInstancedStaticMeshComponent* Ground = MakeISM(TEXT("Ground"), TEXT("/Engine/BasicShapes/Plane.Plane"), MakeMat(GroundMaterial, Th.GroundColor, 0.95f), false);
+	const float GL = Th.GroundColor.GetLuminance(); const FLinearColor GroundC = GL > 1e-4f ? FMath::Lerp(FLinearColor(GL, GL, GL), Th.GroundColor, 0.75f) * (FMath::Clamp(GL, 0.08f, 0.2f) / GL) : Th.GroundColor;
+	UInstancedStaticMeshComponent* Ground = MakeISM(TEXT("Ground"), TEXT("/Engine/BasicShapes/Plane.Plane"), MakeMat(GroundMaterial, GroundC, 0.95f), false);
 	Ground->AddInstance(FTransform(FRotator::ZeroRotator, FVector(Ctr.X * M, Ctr.Y * M, -2.f), FVector((Ext + 6000.f), (Ext + 6000.f), 1.f)));
 	SceneryISMs.Add(Ground);
 
@@ -288,10 +299,12 @@ void AHRTrackActor::BuildEnvironment()
 	if (AExponentialHeightFog* Fog = Cast<AExponentialHeightFog>(Get(AExponentialHeightFog::StaticClass())))
 		if (UExponentialHeightFogComponent* F = Fog->GetComponent())
 		{
-			// browser fog is exp2 per meter; Unreal's is per km-ish. These values match the feel, tune per track if needed.
-			F->SetFogDensity(FMath::Clamp(Th.FogDensity * 18.f, 0.01f, 0.08f));
-			F->SetFogHeightFalloff(0.05f);
-			F->SetFogInscatteringColor(Th.Fog * (Th.bNight ? 0.15f : 0.6f));
+			// Light haze only: the Sky Atmosphere already provides physically based aerial perspective.
+			F->SetFogDensity(FMath::Clamp(Th.FogDensity * 3.f, 0.002f, 0.012f) * (Th.bNight ? 0.6f : 1.f));
+			F->SetFogHeightFalloff(0.2f);
+			F->SetStartDistance(4000.f);
+			F->SetFogMaxOpacity(0.75f);
+			F->SetFogInscatteringColor(Th.Fog * (Th.bNight ? 0.03f : 0.12f));
 			F->SetVolumetricFog(true);
 			F->SetVolumetricFogScatteringDistribution(0.6f);
 		}
@@ -300,9 +313,9 @@ void AHRTrackActor::BuildEnvironment()
 		PP->bUnbound = true;
 		FPostProcessSettings& S = PP->Settings;
 		S.bOverride_AutoExposureBias = true; S.AutoExposureBias = (Th.Exposure - 1.f) * 1.5f + (Th.bNight ? 0.5f : 0.f);
-		S.bOverride_BloomIntensity = true; S.BloomIntensity = Th.bNight ? 1.2f : 0.5f;
+		S.bOverride_BloomIntensity = true; S.BloomIntensity = Th.bNight ? 0.8f : 0.35f;
 		S.bOverride_VignetteIntensity = true; S.VignetteIntensity = 0.35f;
-		S.bOverride_LensFlareIntensity = true; S.LensFlareIntensity = Th.bNight ? 0.2f : 0.4f;
+		S.bOverride_LensFlareIntensity = true; S.LensFlareIntensity = 0.1f;
 		S.bOverride_MotionBlurAmount = true; S.MotionBlurAmount = 0.35f;
 		S.bOverride_DynamicGlobalIlluminationMethod = true; S.DynamicGlobalIlluminationMethod = EDynamicGlobalIlluminationMethod::Lumen;
 		S.bOverride_ReflectionMethod = true; S.ReflectionMethod = EReflectionMethod::Lumen;
