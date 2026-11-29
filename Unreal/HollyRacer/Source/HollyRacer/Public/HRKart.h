@@ -1,6 +1,5 @@
 // Holly Wu Race Game - visible kart + driver. Movement comes from FHRRaceSim; this actor only mirrors it.
-// The look is assembled from engine basic shapes so the project runs out of the box; replace with real meshes
-// by assigning BodyMesh / DriverMesh (see Unreal/README.md, "Replace placeholder art").
+// Karts and drivers are generated procedurally (HRKartArt.cpp), so the project needs no character assets.
 #pragma once
 
 #include "CoreMinimal.h"
@@ -15,6 +14,8 @@ class UStaticMeshComponent;
 class UInputAction;
 class UInputMappingContext;
 class USpotLightComponent;
+class UProceduralMeshComponent;
+class UMaterialInterface;
 
 UCLASS()
 class HOLLYRACER_API AHRKart : public APawn
@@ -30,8 +31,6 @@ public:
 	FHRInput ConsumeInput();
 	bool bLookBack = false;
 
-	UPROPERTY(EditAnywhere, Category = "HollyRacer|Art") TObjectPtr<UStaticMesh> BodyMeshOverride;
-	UPROPERTY(EditAnywhere, Category = "HollyRacer|Art") TObjectPtr<UStaticMesh> DriverMeshOverride;
 
 	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
 	virtual void PawnClientRestart() override;
@@ -39,14 +38,10 @@ public:
 protected:
 	UPROPERTY(VisibleAnywhere) TObjectPtr<USceneComponent> Root;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<USceneComponent> Body;        // spins/tilts; root keeps the travel heading
-	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> Chassis;
-	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> Bumper;
-	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> Seat;
-	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> DriverBody;
-	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> DriverHead;
-	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> EarL;
-	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> EarR;
-	UPROPERTY(VisibleAnywhere) TArray<TObjectPtr<UStaticMeshComponent>> Wheels;
+	UPROPERTY(VisibleAnywhere) TObjectPtr<UProceduralMeshComponent> KartMesh;   // food body + chassis (built per kart in SetupLook)
+	UPROPERTY(VisibleAnywhere) TObjectPtr<UProceduralMeshComponent> DriverMesh; // animal driver body
+	UPROPERTY(VisibleAnywhere) TObjectPtr<UProceduralMeshComponent> HeadMesh;   // head turns with steering
+	UPROPERTY(VisibleAnywhere) TArray<TObjectPtr<UProceduralMeshComponent>> Wheels;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> BoostFlame;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> Shield;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<USpotLightComponent> HeadLight;
@@ -65,6 +60,7 @@ private:
 	void BuildInput();
 	UStaticMeshComponent* Part(const TCHAR* Name, const TCHAR* Mesh, USceneComponent* Parent);
 	void Paint(UStaticMeshComponent* C, const FLinearColor& Color, float Roughness = 0.4f, float Metallic = 0.f, float Emissive = 0.f);
+	UMaterialInterface* Mat(float Roughness, float Metallic, float Emissive = 0.f, const FLinearColor& Color = FLinearColor::White);
 
 	bool bDriftHeld = false, bItemPressed = false;
 	float WheelSpin = 0; float BaseArmLength = 650.f;

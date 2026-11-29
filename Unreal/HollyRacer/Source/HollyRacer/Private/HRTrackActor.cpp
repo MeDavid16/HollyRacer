@@ -28,11 +28,34 @@ namespace
 	// tinted placeholder surfaces are used, so the project still runs on a machine that hasn't downloaded them.
 	const TCHAR* FabRoadPath = TEXT("/Game/Fab/Megascans/Surfaces/Asphalt_Road_tiggcjdo/High/tiggcjdo_tier_1/Materials/MI_tiggcjdo.MI_tiggcjdo");
 	const TCHAR* FabGrassPath = TEXT("/Game/Fab/Megascans/Surfaces/Grass_pe1jvwp0/High/pe1jvwp0_tier_1/Materials/MI_pe1jvwp0.MI_pe1jvwp0");
-	const TCHAR* FabTreePaths[] = {
-		TEXT("/Game/Megaplant_Library/Tree_Black_Alder/Tree_Black_Alder_01/Tree_Black_Alder_01_A.Tree_Black_Alder_01_A"),
-		TEXT("/Game/Megaplant_Library/Tree_Black_Alder/Tree_Black_Alder_01/Tree_Black_Alder_01_B.Tree_Black_Alder_01_B"),
-		TEXT("/Game/Megaplant_Library/Tree_Black_Alder/Tree_Black_Alder_01/Tree_Black_Alder_01_C.Tree_Black_Alder_01_C"),
-		TEXT("/Game/Megaplant_Library/Tree_Black_Alder/Tree_Black_Alder_01/Tree_Black_Alder_01_D.Tree_Black_Alder_01_D") };
+	// Photo-scanned trees (Megaplants = skeletal Nanite assemblies, Megascans plants = static meshes), height range in meters
+	struct FTreeSet { const TCHAR* Paths[4]; float MinH, MaxH; };
+	const FTreeSet TreeAlder  = { { TEXT("/Game/Megaplant_Library/Tree_Black_Alder/Tree_Black_Alder_01/Tree_Black_Alder_01_A.Tree_Black_Alder_01_A"), TEXT("/Game/Megaplant_Library/Tree_Black_Alder/Tree_Black_Alder_01/Tree_Black_Alder_01_B.Tree_Black_Alder_01_B"), TEXT("/Game/Megaplant_Library/Tree_Black_Alder/Tree_Black_Alder_01/Tree_Black_Alder_01_C.Tree_Black_Alder_01_C"), TEXT("/Game/Megaplant_Library/Tree_Black_Alder/Tree_Black_Alder_01/Tree_Black_Alder_01_D.Tree_Black_Alder_01_D") }, 12.f, 20.f };
+	const FTreeSet TreeCherry = { { TEXT("/Game/Megaplant_Library/Tree_Yoshino_Cherry/Tree_Yoshino_Cherry_01/Tree_Yoshino_Cherry_01_A.Tree_Yoshino_Cherry_01_A"), TEXT("/Game/Megaplant_Library/Tree_Yoshino_Cherry/Tree_Yoshino_Cherry_01/Tree_Yoshino_Cherry_01_B.Tree_Yoshino_Cherry_01_B"), TEXT("/Game/Megaplant_Library/Tree_Yoshino_Cherry/Tree_Yoshino_Cherry_01/Tree_Yoshino_Cherry_01_C.Tree_Yoshino_Cherry_01_C"), TEXT("/Game/Megaplant_Library/Tree_Yoshino_Cherry/Tree_Yoshino_Cherry_01/Tree_Yoshino_Cherry_01_D.Tree_Yoshino_Cherry_01_D") }, 8.f, 13.f };
+	const FTreeSet TreeBamboo = { { TEXT("/Game/Megaplant_Library/Tree_Giant_Bamboo/Tree_Giant_Bamboo_01/Tree_Giant_Bamboo_01_A.Tree_Giant_Bamboo_01_A"), TEXT("/Game/Megaplant_Library/Tree_Giant_Bamboo/Tree_Giant_Bamboo_01/Tree_Giant_Bamboo_01_B.Tree_Giant_Bamboo_01_B"), TEXT("/Game/Megaplant_Library/Tree_Giant_Bamboo/Tree_Giant_Bamboo_01/Tree_Giant_Bamboo_01_C.Tree_Giant_Bamboo_01_C"), TEXT("/Game/Megaplant_Library/Tree_Giant_Bamboo/Tree_Giant_Bamboo_01/Tree_Giant_Bamboo_01_D.Tree_Giant_Bamboo_01_D") }, 10.f, 16.f };
+	const FTreeSet TreePalm   = { { TEXT("/Game/Fab/Megascans/Plants/Alexandra_Palm_ukgkcilia/High/ukgkcilia_tier_1/StaticMeshes/SM_ukgkcilia_VarA.SM_ukgkcilia_VarA"), TEXT("/Game/Fab/Megascans/Plants/Alexandra_Palm_ukgkcilia/High/ukgkcilia_tier_1/StaticMeshes/SM_ukgkcilia_VarB.SM_ukgkcilia_VarB"), TEXT("/Game/Fab/Megascans/Plants/Alexandra_Palm_ukgkcilia/High/ukgkcilia_tier_1/StaticMeshes/SM_ukgkcilia_VarC.SM_ukgkcilia_VarC"), TEXT("/Game/Fab/Megascans/Plants/Alexandra_Palm_ukgkcilia/High/ukgkcilia_tier_1/StaticMeshes/SM_ukgkcilia_VarD.SM_ukgkcilia_VarD") }, 7.f, 12.f };
+	const TCHAR* FabCliffPath = TEXT("/Game/Fab/Megascans/3D/Sharp_Cliff_rcygn/High/rcygn_tier_1/StaticMeshes/rcygn_tier_1.rcygn_tier_1");
+
+	// Which trees each track gets (by track id); anything not listed gets alder
+	TArray<const FTreeSet*> TreesFor(const FString& Id)
+	{
+		static const TMap<FString, TArray<const FTreeSet*>> Map = {
+			{ TEXT("sakura"), { &TreeCherry, &TreeCherry, &TreeAlder } }, { TEXT("kyoto"), { &TreeBamboo, &TreeCherry } },
+			{ TEXT("gyeongbok"), { &TreeCherry, &TreeAlder } }, { TEXT("shibuya"), { &TreeCherry } }, { TEXT("seoul"), { &TreeCherry, &TreeAlder } },
+			{ TEXT("sunmoon"), { &TreeBamboo, &TreeAlder } }, { TEXT("banaue"), { &TreeBamboo, &TreePalm } }, { TEXT("jiufen"), { &TreeBamboo, &TreeAlder } },
+			{ TEXT("jeju"), { &TreePalm, &TreeAlder } }, { TEXT("busan"), { &TreePalm, &TreeAlder } },
+			{ TEXT("marina"), { &TreePalm } }, { TEXT("gardens"), { &TreePalm, &TreeAlder } }, { TEXT("chinatown"), { &TreePalm } }, { TEXT("sentosa"), { &TreePalm } }, { TEXT("jewel"), { &TreePalm } },
+			{ TEXT("manila"), { &TreePalm } }, { TEXT("intramuros"), { &TreePalm, &TreeAlder } }, { TEXT("mayon"), { &TreePalm, &TreeAlder } }, { TEXT("chocolate"), { &TreePalm, &TreeAlder } } };
+		if (const TArray<const FTreeSet*>* F = Map.Find(Id)) return *F;
+		return { &TreeAlder };
+	}
+	bool IsRocky(const FString& Id) { return Id == TEXT("taroko") || Id == TEXT("seorak") || Id == TEXT("fuji") || Id == TEXT("mayon") || Id == TEXT("jiufen") || Id == TEXT("banaue"); }
+	FBoxSphereBounds AssetBounds(UObject* A)
+	{
+		if (const USkeletalMesh* SK = Cast<USkeletalMesh>(A)) return SK->GetBounds();
+		if (const UStaticMesh* SM = Cast<UStaticMesh>(A)) return SM->GetBounds();
+		return FBoxSphereBounds(FVector::ZeroVector, FVector(100), 100);
+	}
 	bool IsGreen(const FHRTrackTheme& Th) { return Th.Ground == TEXT("grass") || Th.Ground == TEXT("moss") || Th.Ground == TEXT("river"); }
 
 	FLinearColor Haze(const FLinearColor& C, const FLinearColor& Fog, float T) { return FMath::Lerp(C, Fog, T); }
@@ -86,8 +109,10 @@ void AHRTrackActor::Rebuild()
 	// remove everything a previous build generated (scenery ISMs, lamp lights)
 	TArray<UActorComponent*> Old;
 	GetComponents(Old);
+	// Everything except the two default subobjects was generated by a previous build. (After a save/load Unreal may no
+	// longer mark them as construction-script components, so don't rely on CreationMethod.)
 	for (UActorComponent* C : Old)
-		if (C && C != Mesh && C != Root && C->CreationMethod == EComponentCreationMethod::UserConstructionScript) C->DestroyComponent();
+		if (C && C != Mesh && C != Root && !C->IsDefaultSubobject()) { RemoveInstanceComponent(C); C->DestroyComponent(); }
 	SceneryISMs.Reset();
 	BuildRoad();
 	if (bBuildScenery) BuildScenery();
@@ -109,7 +134,7 @@ UMaterialInstanceDynamic* AHRTrackActor::MakeMat(UMaterialInterface* Base, const
 
 UInstancedStaticMeshComponent* AHRTrackActor::MakeISM(const TCHAR* Name, const TCHAR* MeshPath, UMaterialInterface* Mat, bool bShadows)
 {
-	UInstancedStaticMeshComponent* C = NewObject<UInstancedStaticMeshComponent>(this, FName(Name));
+	UInstancedStaticMeshComponent* C = NewObject<UInstancedStaticMeshComponent>(this, MakeUniqueObjectName(this, UInstancedStaticMeshComponent::StaticClass(), FName(Name)));
 	C->CreationMethod = EComponentCreationMethod::UserConstructionScript; // cleaned up automatically when the actor is reconstructed
 	C->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, MeshPath));
 	C->SetMaterial(0, Mat);
@@ -219,6 +244,38 @@ void AHRTrackActor::BuildScenery()
 
 	auto FarFromRoad = [&](const FVector2D& P, float Min) { const int32 I = T.NearestGlobal(P); return FVector2D::Distance(T.P[I], P) > Min; };
 
+	// Photo-scanned trees beside the track (set chosen per track). Returns how many were placed.
+	auto PlaceRealTrees = [&](int32 MaxCount, float MinLat, float MaxLat) -> int32
+	{
+		struct FLoaded { UObject* Asset; float MinH, MaxH; };
+		TArray<FLoaded> RealTrees;
+		for (const FTreeSet* Set : TreesFor(TrackDef.Id))
+			for (const TCHAR* TP : Set->Paths) if (UObject* Obj = LoadObject<UObject>(nullptr, TP)) RealTrees.Add({ Obj, Set->MinH, Set->MaxH });
+		int32 Placed = 0;
+		for (int32 n = 0; n < MaxCount * 3 && RealTrees.Num() && Placed < MaxCount; ++n)
+		{
+			const int32 i = R.RandRange(0, T.Num() - 1); const float Side = R.FRand() < 0.5f ? -1.f : 1.f;
+			const FVector2D P = T.PointAt(i, Side * FMath::Lerp(MinLat, MaxLat, R.FRand()));
+			if (!FarFromRoad(P, MinLat - 1.f)) continue;
+			const FLoaded& L = RealTrees[R.RandRange(0, RealTrees.Num() - 1)];
+			const FBoxSphereBounds B = AssetBounds(L.Asset);
+			const float Hm = FMath::Lerp(L.MinH, L.MaxH, R.FRand()), Sc = FMath::Clamp(Hm * M / FMath::Max(1.f, (float)B.BoxExtent.Z * 2.f), 0.05f, 50.f);
+			const FTransform Xf(FRotator(0, R.FRand() * 360.f, 0), FVector(P.X * M, P.Y * M, -(B.Origin.Z - B.BoxExtent.Z) * Sc), FVector(Sc));
+			UPrimitiveComponent* C = nullptr;
+			if (USkeletalMesh* SK = Cast<USkeletalMesh>(L.Asset))
+			{
+				USkeletalMeshComponent* S = NewObject<USkeletalMeshComponent>(this);
+				S->SetSkeletalMeshAsset(SK); S->SetComponentTickEnabled(false); S->bEnableUpdateRateOptimizations = true; C = S;
+			}
+			else if (UStaticMesh* SM = Cast<UStaticMesh>(L.Asset)) { UStaticMeshComponent* S = NewObject<UStaticMeshComponent>(this); S->SetStaticMesh(SM); C = S; }
+			if (!C) continue;
+			C->CreationMethod = EComponentCreationMethod::UserConstructionScript;
+			C->SetCollisionEnabled(ECollisionEnabled::NoCollision); C->SetupAttachment(Root); C->SetRelativeTransform(Xf);
+			C->RegisterComponent(); AddInstanceComponent(C); ++Placed;
+		}
+		return Placed;
+	};
+
 	if (bCity)
 	{
 		UInstancedStaticMeshComponent* Bld = MakeISM(TEXT("Buildings"), TEXT("/Engine/BasicShapes/Cube.Cube"), MakeMat(nullptr, Th.bNight ? FLinearColor(0.03f, 0.03f, 0.05f) : FLinearColor(0.35f, 0.36f, 0.4f), 0.4f, 0.3f));
@@ -235,37 +292,17 @@ void AHRTrackActor::BuildScenery()
 					Win->AddInstance(FTransform(Rot, FVector(P.X * M, P.Y * M, f * 4.f * M), FVector(W * 1.01f, W * 0.8f, 0.9f)));
 			}
 		SceneryISMs.Append({ Bld, Win });
+		PlaceRealTrees(50, T.WallDist + 4.f, T.WallDist + 11.f); // street trees between the wall and the buildings
 	}
 	else
 	{
 		const FLinearColor Leaf = bSnow ? FLinearColor(0.08f, 0.16f, 0.1f) : bSand ? FLinearColor(0.12f, 0.35f, 0.08f) : FLinearColor(0.06f, 0.22f, 0.05f);
 		UInstancedStaticMeshComponent* Trunk = MakeISM(TEXT("Trunks"), TEXT("/Engine/BasicShapes/Cylinder.Cylinder"), MakeMat(nullptr, FLinearColor(0.12f, 0.07f, 0.04f), 0.9f));
 		UInstancedStaticMeshComponent* Crown = MakeISM(bSand ? TEXT("Palms") : TEXT("Crowns"), bSand ? TEXT("/Engine/BasicShapes/Sphere.Sphere") : TEXT("/Engine/BasicShapes/Cone.Cone"), MakeMat(nullptr, Leaf, 0.85f));
-		// Photo-scanned Megaplants near the track (green themes), simple shapes only as distant filler
-		TArray<UObject*> RealTrees;
-		if (IsGreen(Th)) for (const TCHAR* TP : FabTreePaths) if (UObject* Obj = LoadObject<UObject>(nullptr, TP)) RealTrees.Add(Obj);
-		const float NearBand = RealTrees.Num() ? 70.f : 0.f;
-		int32 Placed = 0;
-		for (int32 n = 0; n < 400 && RealTrees.Num() && Placed < 180; ++n)
-		{
-			const int32 i = R.RandRange(0, T.Num() - 1); const float Side = R.FRand() < 0.5f ? -1.f : 1.f;
-			const FVector2D P = T.PointAt(i, Side * (T.WallDist + 6.f + R.FRand() * (NearBand - 6.f)));
-			if (!FarFromRoad(P, T.WallDist + 5.f)) continue;
-			UObject* Asset = RealTrees[R.RandRange(0, RealTrees.Num() - 1)];
-			const FTransform Xf(FRotator(0, R.FRand() * 360.f, 0), FVector(P.X * M, P.Y * M, 0), FVector(0.8f + R.FRand() * 0.45f));
-			UPrimitiveComponent* C = nullptr;
-			if (USkeletalMesh* SK = Cast<USkeletalMesh>(Asset))
-			{
-				USkeletalMeshComponent* S = NewObject<USkeletalMeshComponent>(this);
-				S->SetSkeletalMeshAsset(SK); S->SetComponentTickEnabled(false); S->bEnableUpdateRateOptimizations = true; C = S;
-			}
-			else if (UStaticMesh* SM = Cast<UStaticMesh>(Asset)) { UStaticMeshComponent* S = NewObject<UStaticMeshComponent>(this); S->SetStaticMesh(SM); C = S; }
-			if (!C) continue;
-			C->CreationMethod = EComponentCreationMethod::UserConstructionScript;
-			C->SetCollisionEnabled(ECollisionEnabled::NoCollision); C->SetupAttachment(Root); C->SetRelativeTransform(Xf);
-			C->RegisterComponent(); AddInstanceComponent(C); ++Placed;
-		}
-		for (int32 n = 0; n < 900; ++n)
+		// real trees in a wide band; the simple cone/sphere trees are only used when no tree assets are installed
+		const bool bReal = PlaceRealTrees(170, T.WallDist + 6.f, T.WallDist + 110.f) > 0;
+		const float NearBand = 0.f;
+		for (int32 n = 0; n < (bReal ? 0 : 900); ++n)
 		{
 			const int32 i = R.RandRange(0, T.Num() - 1); const float Side = R.FRand() < 0.5f ? -1.f : 1.f;
 			const FVector2D P = T.PointAt(i, Side * (T.WallDist + 4.f + NearBand + R.FRand() * 160.f));
@@ -277,15 +314,48 @@ void AHRTrackActor::BuildScenery()
 		SceneryISMs.Append({ Trunk, Crown });
 	}
 
-	// distant mountain ring, colour fades into the fog for depth
-	UInstancedStaticMeshComponent* Mtn = MakeISM(TEXT("Mountains"), TEXT("/Engine/BasicShapes/Cone.Cone"), MakeMat(nullptr, Haze(bSnow ? FLinearColor(0.7f, 0.72f, 0.78f) : FLinearColor(0.1f, 0.16f, 0.12f), Th.Fog, 0.45f), 0.95f), false);
-	for (int32 k = 0; k < 48; ++k)
+	// distant mountain ring: photo-scanned cliffs when available (cones as fallback)
+	if (UStaticMesh* Cliff = LoadObject<UStaticMesh>(nullptr, FabCliffPath))
 	{
-		const float A = k / 48.f * 2.f * PI + R.FRand() * 0.1f, D = Ext * 0.5f + 900.f + R.FRand() * 700.f;
-		const float W = 250.f + R.FRand() * 350.f, H = 120.f + R.FRand() * 260.f;
-		Mtn->AddInstance(FTransform(FRotator(0, R.FRand() * 360.f, 0), FVector((Ctr.X + FMath::Cos(A) * D) * M, (Ctr.Y + FMath::Sin(A) * D) * M, H * M * 0.5f - 500.f), FVector(W, W, H)));
+		const FBoxSphereBounds CB = Cliff->GetBounds();
+		UInstancedStaticMeshComponent* Ring = MakeISM(TEXT("CliffRing"), FabCliffPath, nullptr, false);
+		Ring->SetMaterial(0, nullptr); // keep the cliff's own Megascans material
+		auto PlaceCliff = [&](UInstancedStaticMeshComponent* ISM, const FVector2D& P, float Wm, float Hm, float Yaw, float BaseZm)
+		{
+			const FVector S(Wm * M / FMath::Max(1.f, (float)CB.BoxExtent.X * 2.f), Wm * M / FMath::Max(1.f, (float)CB.BoxExtent.Y * 2.f), Hm * M / FMath::Max(1.f, (float)CB.BoxExtent.Z * 2.f));
+			ISM->AddInstance(FTransform(FRotator(0, Yaw, 0), FVector(P.X * M, P.Y * M, BaseZm * M - (CB.Origin.Z - CB.BoxExtent.Z) * S.Z), S));
+		};
+		for (int32 k = 0; k < 64; ++k)
+		{
+			const float A = k / 64.f * 2.f * PI + R.FRand() * 0.08f, D = Ext * 0.5f + 900.f + R.FRand() * 700.f;
+			PlaceCliff(Ring, Ctr + FVector2D(FMath::Cos(A), FMath::Sin(A)) * D, 220.f + R.FRand() * 300.f, 90.f + R.FRand() * (bSnow ? 320.f : 220.f), FMath::RadiansToDegrees(A) + 90.f + R.FRand() * 30.f, -20.f);
+		}
+		SceneryISMs.Add(Ring);
+		if (IsRocky(TrackDef.Id))
+		{
+			UInstancedStaticMeshComponent* Near = MakeISM(TEXT("CliffNear"), FabCliffPath, nullptr, true);
+			Near->SetMaterial(0, nullptr);
+			for (int32 k = 0; k < 40; ++k)
+			{
+				const int32 i = R.RandRange(0, T.Num() - 1); const float Side = R.FRand() < 0.5f ? -1.f : 1.f;
+				const FVector2D P = T.PointAt(i, Side * (T.WallDist + 25.f + R.FRand() * 60.f));
+				if (!FarFromRoad(P, T.WallDist + 18.f)) continue;
+				PlaceCliff(Near, P, 25.f + R.FRand() * 35.f, 18.f + R.FRand() * 40.f, FMath::RadiansToDegrees(T.Heading(i)) + (Side > 0 ? 0.f : 180.f), -3.f);
+			}
+			SceneryISMs.Add(Near);
+		}
 	}
-	SceneryISMs.Add(Mtn);
+	else
+	{
+		UInstancedStaticMeshComponent* Mtn = MakeISM(TEXT("Mountains"), TEXT("/Engine/BasicShapes/Cone.Cone"), MakeMat(nullptr, Haze(bSnow ? FLinearColor(0.7f, 0.72f, 0.78f) : FLinearColor(0.1f, 0.16f, 0.12f), Th.Fog, 0.45f), 0.95f), false);
+		for (int32 k = 0; k < 48; ++k)
+		{
+			const float A = k / 48.f * 2.f * PI + R.FRand() * 0.1f, D = Ext * 0.5f + 900.f + R.FRand() * 700.f;
+			const float W = 250.f + R.FRand() * 350.f, H = 120.f + R.FRand() * 260.f;
+			Mtn->AddInstance(FTransform(FRotator(0, R.FRand() * 360.f, 0), FVector((Ctr.X + FMath::Cos(A) * D) * M, (Ctr.Y + FMath::Sin(A) * D) * M, H * M * 0.5f - 500.f), FVector(W, W, H)));
+		}
+		SceneryISMs.Add(Mtn);
+	}
 
 	// street lamps (lit on night tracks)
 	UInstancedStaticMeshComponent* Pole = MakeISM(TEXT("LampPoles"), TEXT("/Engine/BasicShapes/Cylinder.Cylinder"), MakeMat(nullptr, FLinearColor(0.2f, 0.2f, 0.22f), 0.4f, 0.8f));

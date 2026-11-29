@@ -111,7 +111,13 @@ Large and licensed per user, so add them once from the editor: **Window → Fab*
 |---|---|
 | Asphalt Road | every road surface |
 | Grass | ground on green tracks (grass, moss, river themes) |
-| Megaplants: Black Alder | up to 180 trees beside each green track (needs the Procedural Vegetation Editor plugin and Nanite Foliage, both already enabled) |
+| Megaplants: Black Alder | default trees beside green tracks (needs the Procedural Vegetation Editor plugin and Nanite Foliage, both already enabled) |
+| Megaplants: Yoshino Cherry | cherry blossoms (Sakura, Kyoto, Gyeongbok, Seoul, Jinhae-style tracks) |
+| Megaplants: Giant Bamboo | bamboo groves (Sun Moon Lake, Banaue, Jiufen and similar) |
+| Alexandra Palm | palms on tropical tracks (Singapore, Manila, Jeju, Busan, Sentosa) |
+| Sharp Cliff | mountain ring behind every track, plus rock outcrops on Taroko, Seorak, Fuji, Mayon, Jiufen, Banaue |
+
+Which tree set each track uses is in `TreesFor()` in `HRTrackActor.cpp`. Realistic Asian buildings are only available as paid packs on Fab, so the buildings are still procedural.
 
 After adding assets, run `Content/Python/hr_setup.py` again to rebuild the maps.
 
@@ -123,7 +129,7 @@ In a sensible order:
 2. **Real art.** Free, high-quality assets are on **Fab** (fab.com, built into the editor: Window → Fab). Quixel Megascans asphalt, grass, rocks, trees and Japanese/Korean buildings are free for Unreal use.
    - Assign a road material on each map's **HRTrackActor**: Details → Road Material / Ground Material. A material with a `Color` parameter is tinted per track.
    - For trees and buildings, replace the placeholder instances in `HRTrackActor::BuildScenery` with your meshes. The **Procedural Vegetation Editor** in 5.8 can also grow forests around the track.
-3. **Karts and characters.** Model the 9 food karts and animal drivers (or commission them), import them as Static or Skeletal Meshes, and set `BodyMeshOverride` / `DriverMeshOverride` on `AHRKart`. Alternatively, make a Blueprint child of `HRKart` and swap the parts.
+3. **Karts and characters.** Done procedurally in C++: `HRKartArt.cpp` builds the 9 food karts (sushi, taiyaki, ramen, watermelon, dumpling, boba, mochi, takoyaki, Holly) and the 9 animal drivers with vertex-coloured meshes, real wheels that spin and steer, and a head that turns into corners. To go further, sculpted/rigged models can replace them later.
 4. **Sound and music.** The browser version composes its music live (`web/audio.js`: per-track scale, tempo and lead instrument). Recreate it with **MetaSounds**, or record the browser music and import it as audio files. Hook sounds to the sim events in `AHRGameMode::HandleEvents` (Hit, Boost, Lap, Pickup and so on).
 5. **Effects.** Niagara systems for drift sparks (blue/orange/purple by tier), boost flames, small tyre smoke, rain and snow, and petals. Spawn them from `AHRKart::SyncFromSim`. Skid marks can be decals.
 6. **Remaining items and hazards.** Shuriken, Taiko, Bao Bomb, Koi, Wreath, Typhoon, Bamboo, Umbrella, Omamori and Ninja, plus trains, scooters, deer, geysers and the other track hazards. Port them from `web/game.js` (`useItem`, `defend`, `updateHazards`) into `HRSim.cpp`, then add a check to `Items.EveryItemWorks`.

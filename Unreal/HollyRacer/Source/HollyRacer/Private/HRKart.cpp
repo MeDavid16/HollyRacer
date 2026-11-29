@@ -14,6 +14,8 @@
 #include "InputAction.h"
 #include "InputModifiers.h"
 #include "UObject/ConstructorHelpers.h"
+#include "ProceduralMeshComponent.h"
+#include "HRKartArt.h"
 
 namespace
 {
@@ -30,20 +32,18 @@ AHRKart::AHRKart()
 	Root = CreateDefaultSubobject<USceneComponent>(TEXT("Root")); RootComponent = Root;
 	Body = CreateDefaultSubobject<USceneComponent>(TEXT("Body")); Body->SetupAttachment(Root);
 
-	Chassis = Part(TEXT("Chassis"), Cube, Body);      Chassis->SetRelativeLocation(FVector(0, 0, 38)); Chassis->SetRelativeScale3D(FVector(2.3f, 1.45f, 0.32f));
-	Bumper = Part(TEXT("Bumper"), Cylinder, Body);    Bumper->SetRelativeLocation(FVector(118, 0, 30)); Bumper->SetRelativeRotation(FRotator(0, 0, 90)); Bumper->SetRelativeScale3D(FVector(0.28f, 0.28f, 1.5f));
-	Seat = Part(TEXT("Seat"), Cube, Body);            Seat->SetRelativeLocation(FVector(-45, 0, 80)); Seat->SetRelativeScale3D(FVector(0.5f, 0.9f, 0.6f));
-	DriverBody = Part(TEXT("DriverBody"), Sphere, Body); DriverBody->SetRelativeLocation(FVector(-10, 0, 105)); DriverBody->SetRelativeScale3D(FVector(0.6f, 0.62f, 0.7f));
-	DriverHead = Part(TEXT("DriverHead"), Sphere, Body); DriverHead->SetRelativeLocation(FVector(0, 0, 168)); DriverHead->SetRelativeScale3D(FVector(0.62f, 0.66f, 0.56f));
-	EarL = Part(TEXT("EarL"), Cone, DriverHead);       EarL->SetRelativeLocation(FVector(0, -32, 40)); EarL->SetRelativeScale3D(FVector(0.35f, 0.3f, 0.45f)); EarL->SetRelativeRotation(FRotator(0, 0, -20));
-	EarR = Part(TEXT("EarR"), Cone, DriverHead);       EarR->SetRelativeLocation(FVector(0, 32, 40)); EarR->SetRelativeScale3D(FVector(0.35f, 0.3f, 0.45f)); EarR->SetRelativeRotation(FRotator(0, 0, 20));
-	const FVector WheelPos[] = { {72, -78, 26}, {72, 78, 26}, {-70, -82, 30}, {-70, 82, 30} };
-	for (int32 i = 0; i < 4; ++i)
+	KartMesh = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("KartMesh")); KartMesh->SetupAttachment(Body);
+	DriverMesh = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("DriverMesh")); DriverMesh->SetupAttachment(Body);
+	HeadMesh = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("HeadMesh")); HeadMesh->SetupAttachment(Body);
+	for (UProceduralMeshComponent* C : { KartMesh.Get(), DriverMesh.Get(), HeadMesh.Get() }) { C->SetCollisionEnabled(ECollisionEnabled::NoCollision); C->bUseAsyncCooking = true; }
 	{
-		UStaticMeshComponent* W = Part(*FString::Printf(TEXT("Wheel%d"), i), Cylinder, Body);
-		W->SetRelativeLocation(WheelPos[i]); W->SetRelativeRotation(FRotator(0, 0, 90));
-		const float S = i < 2 ? 0.5f : 0.6f; W->SetRelativeScale3D(FVector(S, S, 0.34f));
-		Wheels.Add(W);
+		TArray<FVector> WP; TArray<float> WR; HRKartArt::WheelLayout(WP, WR);
+		for (int32 i = 0; i < WP.Num(); ++i)
+		{
+			UProceduralMeshComponent* W = CreateDefaultSubobject<UProceduralMeshComponent>(*FString::Printf(TEXT("Wheel%d"), i));
+			W->SetupAttachment(Body); W->SetRelativeLocation(WP[i]); W->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Wheels.Add(W);
+		}
 	}
 	BoostFlame = Part(TEXT("BoostFlame"), Cone, Body); BoostFlame->SetRelativeLocation(FVector(-150, 0, 45)); BoostFlame->SetRelativeRotation(FRotator(90, 0, 0)); BoostFlame->SetRelativeScale3D(FVector(0.3f, 0.3f, 0.7f)); BoostFlame->SetCastShadow(false); BoostFlame->SetVisibility(false);
 	Shield = Part(TEXT("Shield"), Cylinder, Root); Shield->SetRelativeLocation(FVector(0, 0, 5)); Shield->SetRelativeScale3D(FVector(3.2f, 3.2f, 0.04f)); Shield->SetCastShadow(false); Shield->SetVisibility(false);
@@ -89,21 +89,46 @@ void AHRKart::Paint(UStaticMeshComponent* C, const FLinearColor& Color, float Ro
 	C->SetMaterial(0, MID);
 }
 
+UMaterialInterface* AHRKart::Mat(float Roughness, float Metallic, float Emissive, const FLinearColor& Color)
+{
+	// vertex-coloured material made by Content/Python/hr_setup.py; falls back to the plain surface material
+	UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/HollyRacer/Materials/M_HR_SurfaceVC.M_HR_SurfaceVC"));
+	if (!Base) Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/HollyRacer/Materials/M_HR_Surface.M_HR_Surface"));
+	if (!Base) Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+	UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(Base, this);
+	MID->SetVectorParameterValue(TEXT("Color"), Color);
+	MID->SetScalarParameterValue(TEXT("Roughness"), Roughness);
+	MID->SetScalarParameterValue(TEXT("Metallic"), Metallic);
+	MID->SetScalarParameterValue(TEXT("Emissive"), Emissive);
+	return MID;
+}
+
 void AHRKart::SetupLook(const FHRRacerDef& Racer, const FHRKartDef* Kart, bool bNight, bool bPlayer)
 {
 	const float Size = Kart ? Kart->Size : 1.f;
 	Body->SetRelativeScale3D(FVector(Size));
-	Paint(Chassis, Racer.Color, 0.25f, 0.2f);
-	Paint(Bumper, FLinearColor(0.8f, 0.8f, 0.85f), 0.15f, 1.f);
-	Paint(Seat, FLinearColor(0.05f, 0.05f, 0.06f), 0.6f);
-	Paint(DriverBody, Racer.Fur2, 0.8f);
-	Paint(DriverHead, Racer.Fur, 0.85f);
-	Paint(EarL, Racer.Fur, 0.85f); Paint(EarR, Racer.Fur, 0.85f);
-	for (UStaticMeshComponent* W : Wheels) Paint(W, FLinearColor(0.02f, 0.02f, 0.02f), 0.7f);
+
+	FHRKartParts KP; HRKartArt::BuildKart(Kart ? Kart->Id : Racer.Kart, Racer.Color, KP);
+	KartMesh->ClearAllMeshSections();
+	KP.Paint.Commit(KartMesh, 0); KP.Metal.Commit(KartMesh, 1); KP.Dark.Commit(KartMesh, 2);
+	KartMesh->SetMaterial(0, Mat(0.32f, 0.f)); KartMesh->SetMaterial(1, Mat(0.16f, 1.f)); KartMesh->SetMaterial(2, Mat(0.6f, 0.f));
+
+	FHRDriverParts DP; HRKartArt::BuildDriver(Racer, DP);
+	DriverMesh->ClearAllMeshSections(); HeadMesh->ClearAllMeshSections();
+	DP.Body.Commit(DriverMesh, 0); DriverMesh->SetMaterial(0, Mat(0.85f, 0.f));
+	DP.Head.Commit(HeadMesh, 0); DP.Eyes.Commit(HeadMesh, 1);
+	HeadMesh->SetMaterial(0, Mat(0.85f, 0.f)); HeadMesh->SetMaterial(1, Mat(0.06f, 0.f));
+	HeadMesh->SetRelativeLocation(DP.HeadPos);
+
+	TArray<FVector> WP; TArray<float> WR; HRKartArt::WheelLayout(WP, WR);
+	for (int32 i = 0; i < Wheels.Num(); ++i)
+	{
+		FHRWheelParts W; HRKartArt::BuildWheel(WR[i], i < 2 ? 20.f : 26.f, Racer.Color, W);
+		Wheels[i]->ClearAllMeshSections(); W.Tire.Commit(Wheels[i], 0); W.Rim.Commit(Wheels[i], 1);
+		Wheels[i]->SetMaterial(0, Mat(0.85f, 0.f)); Wheels[i]->SetMaterial(1, Mat(0.22f, 0.85f));
+	}
 	Paint(BoostFlame, FLinearColor(1.f, 0.45f, 0.1f), 0.5f, 0.f, 30.f);
 	Paint(Shield, FLinearColor(1.f, 0.2f, 0.2f), 0.5f, 0.f, 8.f);
-	if (BodyMeshOverride) { Chassis->SetStaticMesh(BodyMeshOverride); Chassis->SetRelativeScale3D(FVector(1)); Bumper->SetVisibility(false); }
-	if (DriverMeshOverride) { DriverBody->SetStaticMesh(DriverMeshOverride); DriverBody->SetRelativeScale3D(FVector(1)); DriverHead->SetVisibility(false); }
 	HeadLight->SetVisibility(bNight);
 	if (!bPlayer) { Arm->SetActive(false); Camera->SetActive(false); }
 }
@@ -119,9 +144,9 @@ void AHRKart::SyncFromSim(const FHRKart& K, float Dt, float Time)
 	for (int32 i = 0; i < Wheels.Num(); ++i)
 	{
 		const float SteerDeg = i < 2 ? (K.bDrifting ? K.DriftDir * 20.f : K.SteerVis * 26.f) : 0.f;
-		Wheels[i]->SetRelativeRotation(FRotator(FMath::RadiansToDegrees(-WheelSpin), SteerDeg, 90.f));
+		Wheels[i]->SetRelativeRotation(FRotator(FMath::RadiansToDegrees(-WheelSpin), SteerDeg, 0.f));
 	}
-	DriverHead->SetRelativeRotation(FRotator(0, K.SteerVis * 20.f, 0));
+	HeadMesh->SetRelativeRotation(FRotator(0, K.SteerVis * 20.f, 0));
 	const bool bBoost = K.IsBoosting();
 	BoostFlame->SetVisibility(bBoost);
 	if (bBoost) BoostFlame->SetRelativeScale3D(FVector(0.3f, 0.3f, 0.6f + FMath::FRand() * 0.35f));

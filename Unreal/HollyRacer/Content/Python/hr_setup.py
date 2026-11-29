@@ -14,6 +14,7 @@ import unreal
 FORCE = False
 MAT_DIR = "/Game/HollyRacer/Materials"
 MAT_PATH = MAT_DIR + "/M_HR_Surface"
+MAT_VC_PATH = MAT_DIR + "/M_HR_SurfaceVC"
 NUM_TRACKS = 25
 
 eal = unreal.EditorAssetLibrary
@@ -24,14 +25,15 @@ def log(msg):
     unreal.log("[HollyRacer] " + msg)
 
 
-def make_surface_material():
-    if eal.does_asset_exist(MAT_PATH) and not FORCE:
-        log("material exists: " + MAT_PATH)
+def make_surface_material(path=MAT_PATH, vertex_color=False):
+    """Tintable surface. The VC variant also multiplies by vertex colour (used by the procedural karts/drivers)."""
+    if eal.does_asset_exist(path) and not FORCE:
+        log("material exists: " + path)
         return
-    if eal.does_asset_exist(MAT_PATH):
-        eal.delete_asset(MAT_PATH)
+    if eal.does_asset_exist(path):
+        eal.delete_asset(path)
     tools = unreal.AssetToolsHelpers.get_asset_tools()
-    mat = tools.create_asset("M_HR_Surface", MAT_DIR, unreal.Material, unreal.MaterialFactoryNew())
+    mat = tools.create_asset(path.split("/")[-1], MAT_DIR, unreal.Material, unreal.MaterialFactoryNew())
     mat.set_editor_property("two_sided", True)
 
     def param(cls, name, x, y, default):
@@ -55,7 +57,11 @@ def make_surface_material():
     mel.connect_material_expressions(wp, "", noise, "Position")
     tint = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -600, 0)
     mel.connect_material_expressions(color, "", tint, "A")
-    mel.connect_material_expressions(noise, "", tint, "B")
+    if vertex_color:
+        vc = mel.create_material_expression(mat, unreal.MaterialExpressionVertexColor, -1100, 100)
+        mel.connect_material_expressions(vc, "", tint, "B")
+    else:
+        mel.connect_material_expressions(noise, "", tint, "B")
     mel.connect_material_property(tint, "", unreal.MaterialProperty.MP_BASE_COLOR)
     mel.connect_material_property(rough, "", unreal.MaterialProperty.MP_ROUGHNESS)
     mel.connect_material_property(metal, "", unreal.MaterialProperty.MP_METALLIC)
@@ -66,8 +72,8 @@ def make_surface_material():
     mel.connect_material_property(glow, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
 
     mel.recompile_material(mat)
-    eal.save_asset(MAT_PATH)
-    log("created " + MAT_PATH)
+    eal.save_asset(path)
+    log("created " + path)
 
 
 def make_track_maps():
@@ -109,5 +115,6 @@ def make_track_maps():
 
 
 make_surface_material()
+make_surface_material(MAT_VC_PATH, vertex_color=True)
 make_track_maps()
 log("done - press Play (Alt+P). N = next track, Backspace = restart, Esc = pause")
