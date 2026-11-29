@@ -7,7 +7,7 @@ A kart racing game made for Holly Wu: 25 tracks across five cups (Japan, Taiwan,
 | Folder | What it is | Status |
 |---|---|---|
 | `web/` | The browser version (three.js). This is the finished, playable game. | Complete, tested |
-| `Unreal/` | The Unreal Engine 5 version | Starter project, see `Unreal/README.md` |
+| `Unreal/` | The Unreal Engine 5.8 version | Started: race logic verified, rest written but not yet compiled. See `Unreal/README.md` |
 
 ## Play the browser version
 

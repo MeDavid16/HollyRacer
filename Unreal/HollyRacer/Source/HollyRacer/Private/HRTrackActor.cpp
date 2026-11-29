@@ -1,0 +1,349 @@
+#include "HRTrackActor.h"
+#include "ProceduralMeshComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Components/PointLightComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
+#include "Engine/DirectionalLight.h"
+#include "Components/DirectionalLightComponent.h"
+#include "Components/SkyAtmosphereComponent.h"
+#include "Components/VolumetricCloudComponent.h"
+#include "Engine/SkyLight.h"
+#include "Components/SkyLightComponent.h"
+#include "Engine/ExponentialHeightFog.h"
+#include "Components/ExponentialHeightFogComponent.h"
+#include "Engine/PostProcessVolume.h"
+
+namespace
+{
+	constexpr float M = 100.f; // meters -> centimeters
+	const TCHAR* SurfaceMatPath = TEXT("/Game/HollyRacer/Materials/M_HR_Surface.M_HR_Surface"); // created by Content/Python/hr_setup.py
+	const TCHAR* FallbackMatPath = TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial");
+	const FName EnvTag(TEXT("HREnvironment"));
+
+	FLinearColor Haze(const FLinearColor& C, const FLinearColor& Fog, float T) { return FMath::Lerp(C, Fog, T); }
+}
+
+AHRTrackActor::AHRTrackActor()
+{
+	PrimaryActorTick.bCanEverTick = false;
+	Root = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+	RootComponent = Root;
+	Mesh = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("TrackMesh"));
+	Mesh->SetupAttachment(Root);
+	Mesh->bUseAsyncCooking = true;
+	Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Mesh->SetCastShadow(true);
+}
+
+void AHRTrackActor::OnConstruction(const FTransform& Transform)
+{
+	Super::OnConstruction(Transform);
+	Rebuild();
+}
+
+void AHRTrackActor::BeginPlay()
+{
+	Super::BeginPlay();
+	// A level saved from the editor already contains the generated meshes; only rebuild if it doesn't (or the index changed).
+	if (!LoadData()) return;
+	if (Mesh->GetNumSections() == 0 || (BuiltIndex >= 0 && BuiltIndex != TrackIndex)) Rebuild();
+	BuildEnvironment();
+}
+
+bool AHRTrackActor::LoadData()
+{
+	FHRGameDataBundle Data; FString Err;
+	if (!Data.LoadFromFile(FHRGameDataBundle::DefaultPath(), Err) || !Data.Tracks.IsValidIndex(TrackIndex))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("HRTrackActor: cannot load track %d: %s"), TrackIndex, *Err);
+		return false;
+	}
+	TrackDef = Data.Tracks[TrackIndex];
+	TrackPath.Build(TrackDef);
+	return true;
+}
+
+void AHRTrackActor::Rebuild()
+{
+	if (!LoadData()) return;
+	// remove everything a previous build generated (scenery ISMs, lamp lights)
+	TArray<UActorComponent*> Old;
+	GetComponents(Old);
+	for (UActorComponent* C : Old)
+		if (C && C != Mesh && C != Root && C->CreationMethod == EComponentCreationMethod::UserConstructionScript) C->DestroyComponent();
+	SceneryISMs.Reset();
+	BuildRoad();
+	if (bBuildScenery) BuildScenery();
+	BuiltIndex = TrackIndex;
+}
+
+UMaterialInstanceDynamic* AHRTrackActor::MakeMat(UMaterialInterface* Base, const FLinearColor& Color, float Roughness, float Metallic, float Emissive)
+{
+	if (!Base) Base = SurfaceMaterial;
+	if (!Base) Base = LoadObject<UMaterialInterface>(nullptr, SurfaceMatPath);
+	if (!Base) Base = LoadObject<UMaterialInterface>(nullptr, FallbackMatPath);
+	UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(Base, this);
+	MID->SetVectorParameterValue(TEXT("Color"), Color);
+	MID->SetScalarParameterValue(TEXT("Roughness"), Roughness);
+	MID->SetScalarParameterValue(TEXT("Metallic"), Metallic);
+	MID->SetScalarParameterValue(TEXT("Emissive"), Emissive);
+	return MID;
+}
+
+UInstancedStaticMeshComponent* AHRTrackActor::MakeISM(const TCHAR* Name, const TCHAR* MeshPath, UMaterialInterface* Mat, bool bShadows)
+{
+	UInstancedStaticMeshComponent* C = NewObject<UInstancedStaticMeshComponent>(this, FName(Name));
+	C->CreationMethod = EComponentCreationMethod::UserConstructionScript; // cleaned up automatically when the actor is reconstructed
+	C->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, MeshPath));
+	C->SetMaterial(0, Mat);
+	C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	C->SetCastShadow(bShadows);
+	C->SetupAttachment(Root);
+	C->RegisterComponent();
+	AddInstanceComponent(C);
+	return C;
+}
+
+// Road ribbon + curbs + shoulders + walls + start line, all generated from the centerline.
+void AHRTrackActor::BuildRoad()
+{
+	Mesh->ClearAllMeshSections();
+	const FHRTrackPath& T = TrackPath; const int32 N = T.Num();
+	const FHRTrackTheme& Th = TrackDef.Theme;
+	const float HW = T.HalfWidth, CurbW = 1.6f, WD = T.WallDist, WallH = 1.1f;
+
+	struct FStrip { TArray<FVector> V; TArray<int32> I; TArray<FVector> Nrm; TArray<FVector2D> UV; TArray<FLinearColor> C; TArray<FProcMeshTangent> Tan; };
+	auto AddRibbon = [&](FStrip& S, float LatA, float LatB, float ZA, float ZB, int32 From, int32 To, float VScale)
+	{
+		const int32 Base = S.V.Num(); float Dist = 0;
+		for (int32 i = From; i <= To; ++i)
+		{
+			const int32 k = T.Wrap(i);
+			const FVector2D A = T.PointAt(k, LatA), B = T.PointAt(k, LatB);
+			S.V.Add(FVector(A.X * M, A.Y * M, ZA * M)); S.V.Add(FVector(B.X * M, B.Y * M, ZB * M));
+			const FVector Up = (ZA == ZB) ? FVector::UpVector : FVector(-T.Right(k) * FMath::Sign(LatA), 0).GetSafeNormal();
+			S.Nrm.Add(Up); S.Nrm.Add(Up);
+			S.UV.Add(FVector2D(0, Dist * VScale)); S.UV.Add(FVector2D(1, Dist * VScale));
+			S.C.Add(FLinearColor::White); S.C.Add(FLinearColor::White);
+			const FVector Tg(T.Tan[k], 0); S.Tan.Add(FProcMeshTangent(Tg, false)); S.Tan.Add(FProcMeshTangent(Tg, false));
+			Dist += T.Step;
+		}
+		for (int32 i = 0; i < To - From; ++i)
+		{
+			const int32 a = Base + i * 2; // a = A_i, a+1 = B_i, a+2 = A_i+1, a+3 = B_i+1
+			S.I.Append({ a, a + 2, a + 1, a + 1, a + 2, a + 3 });
+		}
+	};
+
+	FStrip Road, CurbA, CurbB, Shoulder, Walls, Line;
+	AddRibbon(Road, -HW, HW, 0.02f, 0.02f, 0, N, 1.f / 24.f);
+	// curbs alternate colour every 4 samples (~8 m), on both sides
+	for (int32 i = 0; i < N; i += 4)
+	{
+		FStrip& S = ((i / 4) % 2) ? CurbB : CurbA;
+		AddRibbon(S, HW, HW + CurbW, 0.04f, 0.04f, i, FMath::Min(i + 4, N), 0.1f);
+		AddRibbon(S, -HW - CurbW, -HW, 0.04f, 0.04f, i, FMath::Min(i + 4, N), 0.1f);
+	}
+	AddRibbon(Shoulder, HW + CurbW, WD, 0.015f, 0.015f, 0, N, 1.f / 12.f);
+	AddRibbon(Shoulder, -WD, -HW - CurbW, 0.015f, 0.015f, 0, N, 1.f / 12.f);
+	// walls: vertical ribbons (LatA == LatB, Z differs)
+	AddRibbon(Walls, WD, WD, 0.f, WallH, 0, N, 0.1f);
+	AddRibbon(Walls, -WD, -WD, WallH, 0.f, 0, N, 0.1f);
+	// start/finish line across the road at sample 0
+	AddRibbon(Line, -HW, HW, 0.03f, 0.03f, 0, 1, 0.5f);
+
+	auto Commit = [&](int32 Section, FStrip& S, UMaterialInterface* Mat)
+	{
+		Mesh->CreateMeshSection_LinearColor(Section, S.V, S.I, S.Nrm, S.UV, S.C, S.Tan, false);
+		Mesh->SetMaterial(Section, Mat);
+	};
+	const float RoadRough = Th.bWet ? 0.25f : 0.85f;
+	Commit(0, Road, MakeMat(RoadMaterial, Th.Road, RoadRough, Th.bWet ? 0.1f : 0.f));
+	Commit(1, CurbA, MakeMat(nullptr, Th.CurbA, 0.6f));
+	Commit(2, CurbB, MakeMat(nullptr, Th.CurbB, 0.6f));
+	Commit(3, Shoulder, MakeMat(GroundMaterial, Th.GroundColor, 0.95f));
+	Commit(4, Walls, MakeMat(nullptr, Th.Wall, 0.5f, Th.WallType == TEXT("rail") ? 0.8f : 0.f));
+	Commit(5, Line, MakeMat(nullptr, FLinearColor(0.9f, 0.9f, 0.9f), 0.5f));
+}
+
+// Placeholder scenery from engine basic shapes so every track looks like a place. Swap for Fab/Megascans assets later (see README).
+void AHRTrackActor::BuildScenery()
+{
+	const FHRTrackPath& T = TrackPath; const FHRTrackTheme& Th = TrackDef.Theme;
+	FRandomStream R(1234 + TrackIndex * 77);
+	const FVector2D Ctr = T.Bounds.GetCenter(); const float Ext = FMath::Max(T.Bounds.GetSize().X, T.Bounds.GetSize().Y);
+	const bool bCity = Th.Ground == TEXT("city"), bSnow = Th.Ground == TEXT("snow"), bSand = Th.Ground == TEXT("sand");
+
+	// ground plane (Plane mesh is 1 m x 1 m)
+	UInstancedStaticMeshComponent* Ground = MakeISM(TEXT("Ground"), TEXT("/Engine/BasicShapes/Plane.Plane"), MakeMat(GroundMaterial, Th.GroundColor, 0.95f), false);
+	Ground->AddInstance(FTransform(FRotator::ZeroRotator, FVector(Ctr.X * M, Ctr.Y * M, -2.f), FVector((Ext + 6000.f), (Ext + 6000.f), 1.f)));
+	SceneryISMs.Add(Ground);
+
+	auto FarFromRoad = [&](const FVector2D& P, float Min) { const int32 I = T.NearestGlobal(P); return FVector2D::Distance(T.P[I], P) > Min; };
+
+	if (bCity)
+	{
+		UInstancedStaticMeshComponent* Bld = MakeISM(TEXT("Buildings"), TEXT("/Engine/BasicShapes/Cube.Cube"), MakeMat(nullptr, Th.bNight ? FLinearColor(0.03f, 0.03f, 0.05f) : FLinearColor(0.35f, 0.36f, 0.4f), 0.4f, 0.3f));
+		UInstancedStaticMeshComponent* Win = MakeISM(TEXT("Windows"), TEXT("/Engine/BasicShapes/Cube.Cube"), MakeMat(nullptr, FLinearColor(1.f, 0.75f, 0.45f), 0.3f, 0.f, Th.bNight ? 6.f : 0.6f), false);
+		for (int32 i = 0; i < T.Num(); i += 9)
+			for (float Side : { -1.f, 1.f })
+			{
+				const float Lat = Side * (T.WallDist + 14.f + R.FRand() * 25.f);
+				const FVector2D P = T.PointAt(i, Lat); if (!FarFromRoad(P, T.WallDist + 10.f)) continue;
+				const float W = 12.f + R.FRand() * 14.f, H = 20.f + R.FRand() * (Th.bNight ? 90.f : 60.f);
+				const FRotator Rot(0, FMath::RadiansToDegrees(T.Heading(i)), 0);
+				Bld->AddInstance(FTransform(Rot, FVector(P.X * M, P.Y * M, H * M * 0.5f), FVector(W, W, H)));
+				for (int32 f = 1; f < (int32)(H / 4.f); f += 2)
+					Win->AddInstance(FTransform(Rot, FVector(P.X * M, P.Y * M, f * 4.f * M), FVector(W * 1.01f, W * 0.8f, 0.9f)));
+			}
+		SceneryISMs.Append({ Bld, Win });
+	}
+	else
+	{
+		const FLinearColor Leaf = bSnow ? FLinearColor(0.08f, 0.16f, 0.1f) : bSand ? FLinearColor(0.12f, 0.35f, 0.08f) : FLinearColor(0.06f, 0.22f, 0.05f);
+		UInstancedStaticMeshComponent* Trunk = MakeISM(TEXT("Trunks"), TEXT("/Engine/BasicShapes/Cylinder.Cylinder"), MakeMat(nullptr, FLinearColor(0.12f, 0.07f, 0.04f), 0.9f));
+		UInstancedStaticMeshComponent* Crown = MakeISM(bSand ? TEXT("Palms") : TEXT("Crowns"), bSand ? TEXT("/Engine/BasicShapes/Sphere.Sphere") : TEXT("/Engine/BasicShapes/Cone.Cone"), MakeMat(nullptr, Leaf, 0.85f));
+		for (int32 n = 0; n < 900; ++n)
+		{
+			const int32 i = R.RandRange(0, T.Num() - 1); const float Side = R.FRand() < 0.5f ? -1.f : 1.f;
+			const FVector2D P = T.PointAt(i, Side * (T.WallDist + 4.f + R.FRand() * 160.f));
+			if (!FarFromRoad(P, T.WallDist + 3.f)) continue;
+			const float S = 0.7f + R.FRand() * 0.9f, H = (bSand ? 9.f : 6.f) * S;
+			Trunk->AddInstance(FTransform(FRotator(0, R.FRand() * 360.f, 0), FVector(P.X * M, P.Y * M, H * M * 0.5f), FVector(0.5f * S, 0.5f * S, H)));
+			Crown->AddInstance(FTransform(FRotator::ZeroRotator, FVector(P.X * M, P.Y * M, (H + (bSand ? 0.5f : 3.f) * S) * M), bSand ? FVector(3.5f * S, 3.5f * S, 1.2f * S) : FVector(4.f * S, 4.f * S, 8.f * S)));
+		}
+		SceneryISMs.Append({ Trunk, Crown });
+	}
+
+	// distant mountain ring, colour fades into the fog for depth
+	UInstancedStaticMeshComponent* Mtn = MakeISM(TEXT("Mountains"), TEXT("/Engine/BasicShapes/Cone.Cone"), MakeMat(nullptr, Haze(bSnow ? FLinearColor(0.7f, 0.72f, 0.78f) : FLinearColor(0.1f, 0.16f, 0.12f), Th.Fog, 0.45f), 0.95f), false);
+	for (int32 k = 0; k < 48; ++k)
+	{
+		const float A = k / 48.f * 2.f * PI + R.FRand() * 0.1f, D = Ext * 0.5f + 900.f + R.FRand() * 700.f;
+		const float W = 250.f + R.FRand() * 350.f, H = 120.f + R.FRand() * 260.f;
+		Mtn->AddInstance(FTransform(FRotator(0, R.FRand() * 360.f, 0), FVector((Ctr.X + FMath::Cos(A) * D) * M, (Ctr.Y + FMath::Sin(A) * D) * M, H * M * 0.5f - 500.f), FVector(W, W, H)));
+	}
+	SceneryISMs.Add(Mtn);
+
+	// street lamps (lit on night tracks)
+	UInstancedStaticMeshComponent* Pole = MakeISM(TEXT("LampPoles"), TEXT("/Engine/BasicShapes/Cylinder.Cylinder"), MakeMat(nullptr, FLinearColor(0.2f, 0.2f, 0.22f), 0.4f, 0.8f));
+	UInstancedStaticMeshComponent* Bulb = MakeISM(TEXT("LampBulbs"), TEXT("/Engine/BasicShapes/Sphere.Sphere"), MakeMat(nullptr, FLinearColor(1.f, 0.8f, 0.55f), 0.3f, 0.f, Th.bNight ? 40.f : 0.f), false);
+	int32 Lights = 0;
+	for (int32 i = 0; i < T.Num(); i += 22)
+	{
+		const float Side = ((i / 22) % 2) ? 1.f : -1.f; const FVector2D P = T.PointAt(i, Side * (T.HalfWidth + 6.f));
+		Pole->AddInstance(FTransform(FRotator::ZeroRotator, FVector(P.X * M, P.Y * M, 400.f), FVector(0.18f, 0.18f, 8.f)));
+		Bulb->AddInstance(FTransform(FRotator::ZeroRotator, FVector(P.X * M, P.Y * M, 820.f), FVector(0.5f)));
+		if (Th.bNight && Lights < 72)
+		{
+			UPointLightComponent* L = NewObject<UPointLightComponent>(this);
+			L->CreationMethod = EComponentCreationMethod::UserConstructionScript;
+			L->SetupAttachment(Root); L->SetRelativeLocation(FVector(P.X * M, P.Y * M, 780.f));
+			L->SetIntensityUnits(ELightUnits::Candelas); L->SetIntensity(900.f); L->SetAttenuationRadius(3200.f);
+			L->SetLightColor(FLinearColor(1.f, 0.78f, 0.52f)); L->SetCastShadows(false);
+			L->RegisterComponent(); AddInstanceComponent(L); ++Lights;
+		}
+	}
+	SceneryISMs.Append({ Pole, Bulb });
+}
+
+void AHRTrackActor::BuildEnvironment()
+{
+	UWorld* W = GetWorld(); if (!W) return;
+	const FHRTrackTheme& Th = TrackDef.Theme;
+	auto Find = [&](UClass* C) -> AActor* { for (TActorIterator<AActor> It(W, C); It; ++It) return *It; return nullptr; };
+	auto Spawn = [&](UClass* C) -> AActor* { FActorSpawnParameters P; P.Owner = this; AActor* A = W->SpawnActor<AActor>(C, FTransform::Identity, P); if (A) A->Tags.AddUnique(EnvTag); return A; };
+	auto Get = [&](UClass* C) { AActor* A = Find(C); return A ? A : Spawn(C); };
+
+	// Sun (or moon at night). Web azimuth is mirrored because the layouts were converted to Unreal's left-handed axes.
+	if (ADirectionalLight* Sun = Cast<ADirectionalLight>(Get(ADirectionalLight::StaticClass())))
+	{
+		const float Elev = Th.bNight ? 0.55f : FMath::Max(0.05f, Th.SunElevation);
+		Sun->SetActorRotation(FRotator(-FMath::RadiansToDegrees(Elev), -FMath::RadiansToDegrees(Th.SunAzimuth), 0));
+		if (UDirectionalLightComponent* L = Cast<UDirectionalLightComponent>(Sun->GetLightComponent()))
+		{
+			L->SetMobility(EComponentMobility::Movable);
+			L->SetAtmosphereSunLight(true);
+			L->SetIntensity(Th.bNight ? 0.35f : 10.f * Th.SunIntensity / 2.5f);
+			L->SetLightColor(Th.bNight ? FLinearColor(0.55f, 0.65f, 1.f) : Th.SunColor);
+			L->SetCastShadows(true);
+		}
+	}
+	Get(ASkyAtmosphere::StaticClass());
+	Get(AVolumetricCloud::StaticClass());
+	if (ASkyLight* Sky = Cast<ASkyLight>(Get(ASkyLight::StaticClass())))
+		if (USkyLightComponent* S = Sky->GetLightComponent())
+		{
+			S->SetMobility(EComponentMobility::Movable);
+			S->bRealTimeCapture = true;
+			S->SetIntensity(Th.bNight ? 0.4f : 1.f);
+			S->SetLowerHemisphereColor(Th.GroundColor * 0.3f);
+			S->RecaptureSky();
+		}
+	if (AExponentialHeightFog* Fog = Cast<AExponentialHeightFog>(Get(AExponentialHeightFog::StaticClass())))
+		if (UExponentialHeightFogComponent* F = Fog->GetComponent())
+		{
+			// browser fog is exp2 per meter; Unreal's is per km-ish. These values match the feel, tune per track if needed.
+			F->SetFogDensity(FMath::Clamp(Th.FogDensity * 18.f, 0.01f, 0.08f));
+			F->SetFogHeightFalloff(0.05f);
+			F->SetFogInscatteringColor(Th.Fog * (Th.bNight ? 0.15f : 0.6f));
+			F->SetVolumetricFog(true);
+			F->SetVolumetricFogScatteringDistribution(0.6f);
+		}
+	if (APostProcessVolume* PP = Cast<APostProcessVolume>(Get(APostProcessVolume::StaticClass())))
+	{
+		PP->bUnbound = true;
+		FPostProcessSettings& S = PP->Settings;
+		S.bOverride_AutoExposureBias = true; S.AutoExposureBias = (Th.Exposure - 1.f) * 1.5f + (Th.bNight ? 0.5f : 0.f);
+		S.bOverride_BloomIntensity = true; S.BloomIntensity = Th.bNight ? 1.2f : 0.5f;
+		S.bOverride_VignetteIntensity = true; S.VignetteIntensity = 0.35f;
+		S.bOverride_LensFlareIntensity = true; S.LensFlareIntensity = Th.bNight ? 0.2f : 0.4f;
+		S.bOverride_MotionBlurAmount = true; S.MotionBlurAmount = 0.35f;
+		S.bOverride_DynamicGlobalIlluminationMethod = true; S.DynamicGlobalIlluminationMethod = EDynamicGlobalIlluminationMethod::Lumen;
+		S.bOverride_ReflectionMethod = true; S.ReflectionMethod = EReflectionMethod::Lumen;
+		S.bOverride_LumenFinalGatherQuality = true; S.LumenFinalGatherQuality = 2.f;
+		S.bOverride_LumenReflectionQuality = true; S.LumenReflectionQuality = 2.f;
+		S.bOverride_ColorSaturation = true; S.ColorSaturation = FVector4(1.08f, 1.08f, 1.08f, 1.f);
+	}
+}
+
+void AHRTrackActor::SyncItems(const FHRRaceSim& Sim, float Time)
+{
+	if (!BoxISM)
+	{
+		BoxISM = MakeISM(TEXT("ItemBoxes"), TEXT("/Engine/BasicShapes/Cube.Cube"), MakeMat(nullptr, FLinearColor(1.f, 0.75f, 0.15f), 0.2f, 0.f, 3.f), true);
+		BoxISM->CreationMethod = EComponentCreationMethod::Instance;
+		auto Item = [&](EHRItem I, const TCHAR* MeshPath, FLinearColor C, float Em)
+		{
+			UInstancedStaticMeshComponent* X = MakeISM(*FString::Printf(TEXT("Item_%s"), HRItemId(I)), MeshPath, MakeMat(nullptr, C, 0.3f, 0.f, Em), true);
+			X->CreationMethod = EComponentCreationMethod::Instance; ItemISMs.Add((uint8)I, X);
+		};
+		Item(EHRItem::Boba, TEXT("/Engine/BasicShapes/Sphere.Sphere"), FLinearColor(0.06f, 0.02f, 0.01f), 0.f);
+		Item(EHRItem::Pachinko, TEXT("/Engine/BasicShapes/Sphere.Sphere"), FLinearColor(0.9f, 0.9f, 0.95f), 0.f);
+		Item(EHRItem::Wasabi, TEXT("/Engine/BasicShapes/Cone.Cone"), FLinearColor(0.3f, 0.8f, 0.15f), 1.f);
+		Item(EHRItem::Firework, TEXT("/Engine/BasicShapes/Sphere.Sphere"), FLinearColor(1.f, 0.2f, 0.1f), 20.f);
+		Item(EHRItem::Dragon, TEXT("/Engine/BasicShapes/Sphere.Sphere"), FLinearColor(0.9f, 0.1f, 0.1f), 2.f);
+		Item(EHRItem::Mochi, TEXT("/Engine/BasicShapes/Sphere.Sphere"), FLinearColor(1.f, 0.95f, 0.95f), 0.f);
+		Item(EHRItem::Tofu, TEXT("/Engine/BasicShapes/Sphere.Sphere"), FLinearColor(0.5f, 0.85f, 0.3f), 0.5f);
+	}
+	BoxISM->ClearInstances();
+	for (const FHRItemBox& B : Sim.Boxes)
+		if (B.Respawn <= 0)
+			BoxISM->AddInstance(FTransform(FRotator(Time * 40.f, Time * 90.f, 0), FVector(B.Pos.X * M, B.Pos.Y * M, 150.f), FVector(1.6f)), true);
+	for (auto& KV : ItemISMs) KV.Value->ClearInstances();
+	for (const FHRProjectile& P : Sim.Projectiles)
+	{
+		if (TObjectPtr<UInstancedStaticMeshComponent>* X = ItemISMs.Find((uint8)P.Type))
+		{
+			const float S = P.Type == EHRItem::Boba ? 2.2f : P.Type == EHRItem::Dragon ? 4.f : 1.2f;
+			const float Z = P.Type == EHRItem::Firework ? 900.f * FMath::Clamp(P.Life / 2.4f, 0.f, 1.f) + 100.f : S * 50.f;
+			(*X)->AddInstance(FTransform(FRotator(0, FMath::RadiansToDegrees(FMath::Atan2(P.Vel.Y, P.Vel.X)), 0), FVector(P.Pos.X * M, P.Pos.Y * M, Z), FVector(S)), true);
+		}
+	}
+	for (const FHRTrap& Tr : Sim.Traps)
+		if (TObjectPtr<UInstancedStaticMeshComponent>* X = ItemISMs.Find((uint8)Tr.Type))
+			(*X)->AddInstance(FTransform(FRotator::ZeroRotator, FVector(Tr.Pos.X * M, Tr.Pos.Y * M, 60.f), FVector(Tr.Radius * 1.4f, Tr.Radius * 1.4f, Tr.Type == EHRItem::Tofu ? Tr.Radius : 1.2f)), true);
+}
