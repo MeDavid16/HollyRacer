@@ -1,0 +1,6 @@
+{
+  "name": "holly-wu-race-game-web",
+  "private": true,
+  "description": "Test dependencies for the browser version (three.js r128 is loaded from CDN at runtime; tests serve this local copy).",
+  "devDependencies": { "three": "0.128.0" }
+}

@@ -1,0 +1,11 @@
+node_modules/
+__pycache__/
+*.pyc
+.DS_Store
+# Unreal
+Unreal/HollyRacer/Binaries/
+Unreal/HollyRacer/Intermediate/
+Unreal/HollyRacer/Saved/
+Unreal/HollyRacer/DerivedDataCache/
+Unreal/HollyRacer/.vs/
+Unreal/HollyRacer/*.sln
