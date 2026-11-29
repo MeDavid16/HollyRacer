@@ -103,6 +103,18 @@ Any coding AI that can run commands on your computer can work on this project (f
 2. Ask, for example: *"Build the Unreal project with Tools\RunTests.bat, fix any compile errors, and make all HollyRacer tests pass."*
 3. To let the AI **see and drive the editor** (place art, check how a track looks, take screenshots), enable Unreal 5.8's official **MCP plugin**: Edit → Plugins, search "MCP". Then connect your AI tool to it as its instructions describe. With that connection the AI can open maps, run Play-In-Editor, take screenshots and adjust lighting itself.
 
+## Free Fab assets used (not stored in Git)
+
+Large and licensed per user, so add them once from the editor: **Window → Fab**, search the name, choose High quality and click **Add to Project**. The code picks them up automatically; without them it falls back to the tinted placeholder surfaces.
+
+| Asset (all free, Quixel Megascans) | Used for |
+|---|---|
+| Asphalt Road | every road surface |
+| Grass | ground on green tracks (grass, moss, river themes) |
+| Megaplants: Black Alder | up to 180 trees beside each green track (needs the Procedural Vegetation Editor plugin and Nanite Foliage, both already enabled) |
+
+After adding assets, run `Content/Python/hr_setup.py` again to rebuild the maps.
+
 ## 6. To-do list to reach the browser game's level
 
 In a sensible order:

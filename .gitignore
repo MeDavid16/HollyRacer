@@ -9,3 +9,8 @@ Unreal/HollyRacer/Saved/
 Unreal/HollyRacer/DerivedDataCache/
 Unreal/HollyRacer/.vs/
 Unreal/HollyRacer/*.sln
+# Fab/Megascans assets are large and licensed per user: re-add them through the editor's Fab panel (see Unreal/README.md)
+Unreal/HollyRacer/Content/Fab/
+Unreal/HollyRacer/Content/Megaplant_Library/
+Unreal/HollyRacer/Content/Developers/
+Unreal/HollyRacer/Content/Collections/
