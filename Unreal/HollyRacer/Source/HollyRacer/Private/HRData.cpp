@@ -118,9 +118,13 @@ void UHRGameData::Initialize(FSubsystemCollectionBase& Collection)
 	Super::Initialize(Collection);
 	FString Err;
 	if (!Bundle.LoadFromFile(FHRGameDataBundle::DefaultPath(), Err))
+	{
 		UE_LOG(LogHRData, Error, TEXT("HollyRacer data failed to load: %s"), *Err);
+	}
 	else
+	{
 		UE_LOG(LogHRData, Log, TEXT("HollyRacer data: %d tracks, %d racers, %d karts, %d items"), Bundle.Tracks.Num(), Bundle.Racers.Num(), Bundle.Karts.Num(), Bundle.Items.Num());
+	}
 }
 
 FHRTrackDef UHRGameData::GetTrack(int32 Index) const

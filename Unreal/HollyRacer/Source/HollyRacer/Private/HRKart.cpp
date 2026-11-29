@@ -179,17 +179,17 @@ FHRInput AHRKart::ConsumeInput()
 {
 	FHRInput In;
 	APlayerController* PC = Cast<APlayerController>(GetController());
-	UEnhancedPlayerInput* PI = PC ? Cast<UEnhancedPlayerInput>(PC->PlayerInput) : nullptr;
-	if (!PI || !Mapping) return In;
-	const float Thr = PI->GetActionValue(AThrottle).Get<float>(), Brk = PI->GetActionValue(ABrake).Get<float>();
+	UEnhancedPlayerInput* EPI = PC ? Cast<UEnhancedPlayerInput>(PC->PlayerInput) : nullptr;
+	if (!EPI || !Mapping) return In;
+	const float Thr = EPI->GetActionValue(AThrottle).Get<float>(), Brk = EPI->GetActionValue(ABrake).Get<float>();
 	In.Throttle = FMath::Clamp(Thr - Brk, -1.f, 1.f);
-	In.Steer = FMath::Clamp(PI->GetActionValue(ASteer).Get<float>(), -1.f, 1.f);
+	In.Steer = FMath::Clamp(EPI->GetActionValue(ASteer).Get<float>(), -1.f, 1.f);
 	if (FMath::Abs(In.Steer) < 0.12f) In.Steer = 0; // stick dead zone
-	const bool bDrift = PI->GetActionValue(ADrift).Get<bool>();
-	const bool bItem = PI->GetActionValue(AItem).Get<bool>();
+	const bool bDrift = EPI->GetActionValue(ADrift).Get<bool>();
+	const bool bItem = EPI->GetActionValue(AItem).Get<bool>();
 	In.bDrift = bDrift; In.bDriftPressed = bDrift && !bDriftHeld; bDriftHeld = bDrift;
 	In.bItem = bItem && !bItemPressed; bItemPressed = bItem;
 	In.bBack = In.Throttle < -0.5f;
-	bLookBack = PI->GetActionValue(ALook).Get<bool>();
+	bLookBack = EPI->GetActionValue(ALook).Get<bool>();
 	return In;
 }
