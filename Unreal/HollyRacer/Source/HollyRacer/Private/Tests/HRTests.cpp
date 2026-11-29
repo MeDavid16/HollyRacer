@@ -74,8 +74,9 @@ bool FHRPhysicsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("sim init"), Sim.Init(D, C, Err));
 	TestEqual(TEXT("single kart"), Sim.Karts.Num(), 1);
 	const FHRInput None;
-	for (int32 i = 0; i < 90; ++i) Sim.Step(1.f / 30.f, None); // countdown
-	TestTrue(TEXT("karts wait during countdown"), FMath::Abs(Sim.Karts[0].Speed) < 0.01f);
+	for (int32 i = 0; i < 75; ++i) Sim.Step(1.f / 30.f, None); // 2.5 s into the 3 s countdown
+	TestTrue(TEXT("karts wait during countdown"), Sim.IsCountdown() && FMath::Abs(Sim.Karts[0].Speed) < 0.01f);
+	for (int32 i = 0; i < 15; ++i) Sim.Step(1.f / 30.f, None); // finish the countdown
 	float MaxSpeed = 0;
 	for (int32 i = 0; i < 30 * 12; ++i) { Sim.Step(1.f / 30.f, None); MaxSpeed = FMath::Max(MaxSpeed, Sim.Karts[0].Speed); }
 	TestTrue(FString::Printf(TEXT("reaches racing speed (%.1f m/s, base %.1f)"), MaxSpeed, Sim.BaseSpeed), MaxSpeed > Sim.BaseSpeed * 0.8f && MaxSpeed < Sim.BaseSpeed * 1.6f);

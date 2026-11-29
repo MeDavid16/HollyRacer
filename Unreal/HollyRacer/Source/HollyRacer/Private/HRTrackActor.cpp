@@ -47,6 +47,8 @@ void AHRTrackActor::OnConstruction(const FTransform& Transform)
 void AHRTrackActor::BeginPlay()
 {
 	Super::BeginPlay();
+	// The sim works in world space, so the generated meshes must sit at the origin.
+	if (!GetActorTransform().Equals(FTransform::Identity)) SetActorTransform(FTransform::Identity);
 	// A level saved from the editor already contains the generated meshes; only rebuild if it doesn't (or the index changed).
 	if (!LoadData()) return;
 	if (Mesh->GetNumSections() == 0 || (BuiltIndex >= 0 && BuiltIndex != TrackIndex)) Rebuild();

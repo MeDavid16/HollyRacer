@@ -7,7 +7,7 @@ Run inside the Unreal Editor after the C++ project has compiled:
 It creates:
   * /Game/HollyRacer/Materials/M_HR_Surface  - the tintable material every generated surface uses
   * /Game/Maps/L_Track_00 .. L_Track_24      - one map per track, each with an HRTrackActor and a lit, sky-filled environment
-Re-running is safe: existing assets are kept unless FORCE = True.
+Re-running is safe: existing maps are refreshed (track re-pinned to the origin and rebuilt); FORCE = True recreates them.
 """
 import unreal
 
@@ -81,12 +81,24 @@ def make_track_maps():
             path = "/Game/Maps/L_Track_%02d" % i
             task.enter_progress_frame(1, "Track %d / %d" % (i + 1, NUM_TRACKS))
             if eal.does_asset_exist(path) and not FORCE:
-                log("map exists: " + path)
-                continue
-            if eal.does_asset_exist(path):
+                # refresh an existing map: track back at the origin, rebuilt from the current data/code
+                les.load_level(path)
+                tracks = [a for a in eas.get_all_level_actors() if isinstance(a, unreal.HRTrackActor)]
+                if tracks:
+                    t = tracks[0]
+                    t.set_actor_location_and_rotation(unreal.Vector(0, 0, 0), unreal.Rotator(0, 0, 0), False, True)
+                    t.set_editor_property("track_index", i)
+                    t.rebuild()
+                    t.build_environment()
+                    les.save_current_level()
+                    log("refreshed " + path)
+                    continue
+            elif eal.does_asset_exist(path):
                 eal.delete_asset(path)
             les.new_level(path)
             track = eas.spawn_actor_from_class(unreal.HRTrackActor, unreal.Vector(0, 0, 0))
+            # the editor drops new actors in front of the camera; the sim works in world space, so pin the track to the origin
+            track.set_actor_location_and_rotation(unreal.Vector(0, 0, 0), unreal.Rotator(0, 0, 0), False, True)
             track.set_editor_property("track_index", i)
             track.rebuild()
             track.build_environment()
