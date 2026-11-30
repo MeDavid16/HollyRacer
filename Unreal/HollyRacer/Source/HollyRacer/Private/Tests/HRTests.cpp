@@ -4,6 +4,7 @@
 #include "Misc/AutomationTest.h"
 #include "HRData.h"
 #include "HRSim.h"
+#include "HRAudio.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -129,4 +130,37 @@ bool FHRFullRaceTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// Every track's music renders clean audio (not silent, no NaN, no clipping), and every sound effect plays.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHRAudioTest, "HollyRacer.Audio.MusicAndEffects", HRFlags)
+bool FHRAudioTest::RunTest(const FString&)
+{
+	FHRGameDataBundle D; FString Err;
+	if (!D.LoadFromFile(FHRGameDataBundle::DefaultPath(), Err)) { AddError(Err); return false; }
+	TArray<float> Buf; Buf.SetNumZeroed(48000 * 2 * 4); // 4 s stereo
+	for (int32 i = 0; i < D.Tracks.Num(); ++i)
+	{
+		FHRSynthEngine E; E.SetSampleRate(48000.f);
+		E.PlaySong(D.Tracks[i].Music, false);
+		E.Render(Buf.GetData(), 48000 * 4);
+		double Sum = 0; float Peak = 0; bool bBad = false;
+		for (float S : Buf) { if (!FMath::IsFinite(S)) bBad = true; Sum += S * S; Peak = FMath::Max(Peak, FMath::Abs(S)); }
+		const double Rms = FMath::Sqrt(Sum / Buf.Num());
+		TestFalse(FString::Printf(TEXT("%s music has NaN"), *D.Tracks[i].Id), bBad);
+		TestTrue(FString::Printf(TEXT("%s music audible (rms %.4f)"), *D.Tracks[i].Id, Rms), Rms > 0.005);
+		TestTrue(FString::Printf(TEXT("%s music within range (peak %.3f)"), *D.Tracks[i].Id, Peak), Peak <= 1.0f);
+		AddInfo(FString::Printf(TEXT("%s lead=%s rms=%.3f peak=%.3f voices=%d"), *D.Tracks[i].Id, *D.Tracks[i].Music.Lead, Rms, Peak, E.ActiveVoices()));
+	}
+	for (int32 s = 0; s < (int32)EHRSfx::Count; ++s)
+	{
+		FHRSynthEngine E; E.SetSampleRate(48000.f);
+		E.Sfx((EHRSfx)s, 1.f);
+		TArray<float> B; B.SetNumZeroed(48000 * 2);
+		E.Render(B.GetData(), 48000);
+		float Peak = 0; for (float S : B) Peak = FMath::Max(Peak, FMath::Abs(S));
+		TestTrue(FString::Printf(TEXT("sound effect %d plays (peak %.3f)"), s, Peak), Peak > 0.005f && Peak <= 1.f);
+	}
+	return true;
+}
+
 #endif
+

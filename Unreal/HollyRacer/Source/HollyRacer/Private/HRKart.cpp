@@ -155,8 +155,16 @@ void AHRKart::SyncFromSim(const FHRKart& K, float Dt, float Time)
 	{
 		const float TargetFov = 78.f + (bBoost ? 9.f : 0.f) + FMath::Clamp(K.Speed - 40.f, 0.f, 30.f) * 0.15f;
 		Camera->SetFieldOfView(FMath::FInterpTo(Camera->FieldOfView, TargetFov, Dt, 4.f));
-		Arm->TargetArmLength = FMath::FInterpTo(Arm->TargetArmLength, BaseArmLength * (bBoost ? 1.1f : 1.f), Dt, 3.f);
-		Arm->SetRelativeRotation(FRotator(-10.f, bLookBack ? 180.f : 0.f, 0));
+		if (ShowcaseYaw >= 0.f)
+		{
+			Arm->TargetArmLength = FMath::FInterpTo(Arm->TargetArmLength, 430.f, Dt, 2.f);
+			Arm->SetRelativeRotation(FRotator(-7.f, ShowcaseYaw, 0));
+		}
+		else
+		{
+			Arm->TargetArmLength = FMath::FInterpTo(Arm->TargetArmLength, BaseArmLength * (bBoost ? 1.1f : 1.f), Dt, 3.f);
+			Arm->SetRelativeRotation(FRotator(-10.f, bLookBack ? 180.f : 0.f, 0));
+		}
 	}
 }
 

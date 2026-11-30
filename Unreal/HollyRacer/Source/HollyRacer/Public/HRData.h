@@ -31,6 +31,17 @@ struct FHRTrackTheme
 };
 
 USTRUCT(BlueprintType)
+struct FHRMusicDef
+{
+	GENERATED_BODY()
+	UPROPERTY(BlueprintReadOnly) FString Scale = TEXT("penta"); // yo, in, penta, minpenta, major, pelog
+	UPROPERTY(BlueprintReadOnly) int32 Root = 50;                // MIDI note
+	UPROPERTY(BlueprintReadOnly) int32 Bpm = 140;
+	UPROPERTY(BlueprintReadOnly) FString Lead = TEXT("koto");   // shaku, koto, synthkoto, erhu, haegeum, piri, gayageum, kulintang, gamelan, rondalla, synth
+	UPROPERTY(BlueprintReadOnly) int32 Seed = 1;
+};
+
+USTRUCT(BlueprintType)
 struct FHRTrackDef
 {
 	GENERATED_BODY()
@@ -43,6 +54,7 @@ struct FHRTrackDef
 	UPROPERTY(BlueprintReadOnly) float WallOffset = 11.f;         // meters beyond road edge
 	UPROPERTY(BlueprintReadOnly) FHRTrackTheme Theme;
 	UPROPERTY(BlueprintReadOnly) TArray<FString> Hazards;
+	UPROPERTY(BlueprintReadOnly) FHRMusicDef Music;
 	UPROPERTY(BlueprintReadOnly) TArray<FVector2D> Points;        // meters, Unreal X/Y, closed loop, ~2 m spacing
 };
 
@@ -131,7 +143,22 @@ public:
 	UPROPERTY(BlueprintReadWrite, Category = "HollyRacer") FString SelectedKart;
 	UPROPERTY(BlueprintReadWrite, Category = "HollyRacer") int32 EngineClass = 100; // 50 / 100 / 150 cc
 	UPROPERTY(BlueprintReadWrite, Category = "HollyRacer") int32 Laps = 3;
-	bool bMenuDone = false; // title/select screen already shown this session
+	bool bMenuDone = false;  // player has left the menus and is racing
+	bool bTitleShown = false; // title screen shown once per session
+
+	// Game mode and Grand Prix progress (kept between track maps)
+	enum EMode : uint8 { GrandPrix, QuickRace, TimeTrial };
+	EMode Mode = QuickRace;
+	int32 Cup = 0, CupRace = 0;
+	TArray<int32> GPPoints;          // per racer index
+	TArray<int32> GPPrevPoints;      // before the current race (restart keeps the standings fair)
+	bool bGPScored = false;          // points for the current race already added
+
+	// Options (saved to GameUserSettings.ini)
+	float MusicVolume = 0.7f, SfxVolume = 0.8f;
+	TMap<FString, double> BestTimes; // time trial best per track id
+	void LoadSettings();
+	void SaveSettings() const;
 
 private:
 	FHRGameDataBundle Bundle;

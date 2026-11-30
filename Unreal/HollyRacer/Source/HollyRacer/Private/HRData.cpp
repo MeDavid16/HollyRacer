@@ -1,6 +1,7 @@
 #include "HRData.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Dom/JsonObject.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
@@ -68,6 +69,13 @@ bool FHRGameDataBundle::LoadFromString(const FString& Json, FString& OutError)
 			M.bNight = Bool(Th, TEXT("night")); M.bWet = Bool(Th, TEXT("wet")); M.Exposure = (float)Num(Th, TEXT("exposure"), 1);
 		}
 		for (const TSharedPtr<FJsonValue>& H : Arr(O, TEXT("hazards"))) T.Hazards.Add(H->AsString());
+		const TSharedPtr<FJsonObject>* MuP = nullptr;
+		if (O->TryGetObjectField(TEXT("music"), MuP) && MuP)
+		{
+			const TSharedPtr<FJsonObject> Mu = *MuP;
+			T.Music.Scale = Str(Mu, TEXT("scale")); T.Music.Root = (int32)Num(Mu, TEXT("root"), 50); T.Music.Bpm = (int32)Num(Mu, TEXT("bpm"), 140);
+			T.Music.Lead = Str(Mu, TEXT("lead")); T.Music.Seed = (int32)Num(Mu, TEXT("seed"), 1);
+		}
 		for (const TSharedPtr<FJsonValue>& P : Arr(O, TEXT("points")))
 		{
 			const TArray<TSharedPtr<FJsonValue>>& XY = P->AsArray();
@@ -123,6 +131,8 @@ void UHRGameData::Initialize(FSubsystemCollectionBase& Collection)
 	}
 	else
 	{
+		GPPoints.Init(0, Bundle.Racers.Num()); GPPrevPoints = GPPoints;
+		LoadSettings();
 		UE_LOG(LogHRData, Log, TEXT("HollyRacer data: %d tracks, %d racers, %d karts, %d items"), Bundle.Tracks.Num(), Bundle.Racers.Num(), Bundle.Karts.Num(), Bundle.Items.Num());
 	}
 }
@@ -130,4 +140,37 @@ void UHRGameData::Initialize(FSubsystemCollectionBase& Collection)
 FHRTrackDef UHRGameData::GetTrack(int32 Index) const
 {
 	return Bundle.Tracks.IsValidIndex(Index) ? Bundle.Tracks[Index] : FHRTrackDef();
+}
+
+namespace { const TCHAR* Section = TEXT("HollyRacer"); }
+
+void UHRGameData::LoadSettings()
+{
+	if (!GConfig) return;
+	GConfig->GetFloat(Section, TEXT("MusicVolume"), MusicVolume, GGameUserSettingsIni);
+	GConfig->GetFloat(Section, TEXT("SfxVolume"), SfxVolume, GGameUserSettingsIni);
+	GConfig->GetInt(Section, TEXT("EngineClass"), EngineClass, GGameUserSettingsIni);
+	GConfig->GetInt(Section, TEXT("Laps"), Laps, GGameUserSettingsIni);
+	GConfig->GetInt(Section, TEXT("Racer"), SelectedRacer, GGameUserSettingsIni);
+	GConfig->GetString(Section, TEXT("Kart"), SelectedKart, GGameUserSettingsIni);
+	MusicVolume = FMath::Clamp(MusicVolume, 0.f, 1.f); SfxVolume = FMath::Clamp(SfxVolume, 0.f, 1.f);
+	EngineClass = FMath::Clamp(EngineClass, 50, 150); Laps = FMath::Clamp(Laps, 1, 5);
+	if (!Bundle.Racers.IsValidIndex(SelectedRacer) || Bundle.Racers[SelectedRacer].bHidden) SelectedRacer = 0;
+	for (const FHRTrackDef& T : Bundle.Tracks)
+	{
+		FString V; if (GConfig->GetString(Section, *(TEXT("Best_") + T.Id), V, GGameUserSettingsIni)) BestTimes.Add(T.Id, FCString::Atod(*V));
+	}
+}
+
+void UHRGameData::SaveSettings() const
+{
+	if (!GConfig) return;
+	GConfig->SetFloat(Section, TEXT("MusicVolume"), MusicVolume, GGameUserSettingsIni);
+	GConfig->SetFloat(Section, TEXT("SfxVolume"), SfxVolume, GGameUserSettingsIni);
+	GConfig->SetInt(Section, TEXT("EngineClass"), EngineClass, GGameUserSettingsIni);
+	GConfig->SetInt(Section, TEXT("Laps"), Laps, GGameUserSettingsIni);
+	GConfig->SetInt(Section, TEXT("Racer"), SelectedRacer, GGameUserSettingsIni);
+	GConfig->SetString(Section, TEXT("Kart"), *SelectedKart, GGameUserSettingsIni);
+	for (const TPair<FString, double>& B : BestTimes) GConfig->SetString(Section, *(TEXT("Best_") + B.Key), *FString::Printf(TEXT("%.3f"), B.Value), GGameUserSettingsIni);
+	GConfig->Flush(false, GGameUserSettingsIni);
 }

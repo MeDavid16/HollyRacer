@@ -11,11 +11,12 @@ This folder is the start of the Unreal version. The browser game in `../web` is 
 | Tracks: road, curbs, walls, Megascans road/grass, themed trees (alder, cherry, bamboo, palm), cliffs, city blocks, lamps | `HRTrackActor.*` | Done |
 | Lighting: Lumen GI and reflections, Virtual Shadow Maps, sky, clouds, fog, MegaLights, per-track sun | `HRTrackActor::BuildEnvironment`, `Config/DefaultEngine.ini` | Done |
 | 9 food karts and 9 animal drivers (procedural 3D, spinning/steering wheels), chase camera, keyboard + gamepad | `HRKart.*`, `HRKartArt.*`, `HRProcMesh.*` | Done |
-| Title/select menu (track, racer, kart, 50/100/150cc, laps), pause, restart, next track, quit | `HRGameMode.*`, `HRHUD.*` | Done |
 | HUD: lap, time, best lap, position, item, standings, minimap, drift charge, countdown, results | `HRHUD.*` | Done |
-| Automated tests (headless) | `Private/Tests/HRTests.cpp` | 5/5 pass |
-| Windows package (one zip) | `Tools/Package.bat` | Done, see step 7 |
-| Music and sound, the 10 remaining items, track hazards, weather | (not started) | See the to-do list below |
+| Automated tests (headless) | `Private/Tests/HRTests.cpp` | 6/6 pass |
+| Windows installer (one Setup.exe) | `Tools/Package.bat`, `Tools/installer/` | Done, see step 7 |
+| Music and sound effects: live synthesised per-stage music (country instruments, tempo, key) and all race sounds | `HRAudio.*` | Done, tested (`HollyRacer.Audio.MusicAndEffects`) |
+| Menus: title, main (Grand Prix / Quick Race / Time Trial / Options), racer cards, karts, cups, tracks, pause, results, cup podium | `HRGameMode.*`, `HRHUD.*` | Done |
+| The 10 remaining items, track hazards, weather | (not started) | See the to-do list below |
 
 ## 1. Install the tools (one time, about 1–2 hours of downloading)
 
@@ -131,15 +132,20 @@ In a sensible order:
 4. **Sound and music.** The browser version composes its music live (`web/audio.js`: per-track scale, tempo and lead instrument). Recreate it with **MetaSounds**, or record the browser music and import it as audio files. Hook sounds to the sim events in `AHRGameMode::HandleEvents` (Hit, Boost, Lap, Pickup and so on).
 5. **Effects.** Niagara systems for drift sparks (blue/orange/purple by tier), boost flames, small tyre smoke, rain and snow, and petals. Spawn them from `AHRKart::SyncFromSim`. Skid marks can be decals.
 6. **Remaining items and hazards.** Shuriken, Taiko, Bao Bomb, Koi, Wreath, Typhoon, Bamboo, Umbrella, Omamori and Ninja, plus trains, scooters, deer, geysers and the other track hazards. Port them from `web/game.js` (`useItem`, `defend`, `updateHazards`) into `HRSim.cpp`, then add a check to `Items.EveryItemWorks`.
-7. **Menus.** Title screen (with the PayPal donate button), cup, character and kart select, and settings, built in UMG. Store choices in `UHRGameData` (SelectedRacer, SelectedKart, EngineClass, Laps) before opening a track map.
+7. **Menus.** Done: drawn with the Canvas in `HRHUD.cpp` (no UMG assets). The title screen shows the PayPal link.
 8. **Holly touches.** Fly-over cheer banners per track, hidden Holly berries, and the Holly unlock code. All are in the browser version for reference.
 9. **Package.** Platforms → Windows → Package Project. The JSON data is staged automatically (`DefaultGame.ini`).
 
-## 7. Make the one-file Windows download
+## 7. Make the one-file Windows installer
 
 1. Close the Unreal Editor.
-2. Double-click `Unreal/Tools/Package.bat`. It builds the Shipping game, cooks the 25 maps, and zips everything into `Unreal/Package/HollyWuRaceGame-Windows.zip` (progress and errors: `Unreal/Package/package_log.txt`; `status.txt` says DONE or FAILED). The first run compiles shaders and takes a while.
-3. On GitHub: **Releases → Draft a new release**, tag `v1.0.0`, drag the zip in, **Publish**. Files up to 2 GB are allowed.
+2. Double-click `Unreal/Tools/Package.bat`. It builds the Shipping game, cooks the 25 maps and zips the game. It then builds **`Unreal/Package/HollyWuRaceGame-Setup.exe`**: the small installer in `Tools/installer` with the zip appended. Finally it does a silent test install to check the file works.
+   - Progress and errors go to `Unreal/Package/package_log.txt`.
+   - `status.txt` ends up saying `DONE <bytes>`, or what failed.
+   - The first run compiles shaders and takes a while.
+3. On GitHub: **Releases > Draft a new release**, tag `v1.1.0`, drag in `HollyWuRaceGame-Setup.exe`, then **Publish**. Files up to 2 GB are allowed.
+
+The installer is described in `Tools/installer/README.md`.
 
 ## Keeping both versions in sync
 

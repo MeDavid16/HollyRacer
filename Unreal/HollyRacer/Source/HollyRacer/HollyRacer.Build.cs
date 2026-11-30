@@ -7,7 +7,8 @@ public class HollyRacer : ModuleRules
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 		PublicDependencyModuleNames.AddRange(new string[] {
 			"Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput",
-			"ProceduralMeshComponent", "Json", "JsonUtilities"
+			"ProceduralMeshComponent", "Json", "JsonUtilities",
+			"AudioMixer", "SignalProcessing", "Slate", "SlateCore"
 		});
 	}
 }

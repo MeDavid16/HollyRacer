@@ -30,6 +30,7 @@ public:
 	/** Latest input sampled from Enhanced Input (read by the game mode each frame). */
 	FHRInput ConsumeInput();
 	bool bLookBack = false;
+	float ShowcaseYaw = -1.f; // >= 0: menu showcase camera orbiting the kart
 
 
 	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;

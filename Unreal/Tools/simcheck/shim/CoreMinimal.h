@@ -1,3 +1,4 @@
+#include <map>
 // Minimal stand-ins for the few Unreal types HRSim uses, so the real HRSim.cpp compiles with plain g++/clang.
 // NOT Unreal Engine. Only for checking gameplay logic outside the engine (see ../README.md).
 #pragma once
@@ -41,6 +42,8 @@ template <class T> struct TArray : std::vector<T>
 	int32 IndexOfByKey(const T& k) const { for (int32 i = 0; i < Num(); ++i) if ((*this)[i] == k) return i; return -1; }
 	template <class P> const T* FindByPredicate(P p) const { for (auto& v : *this) if (p(v)) return &v; return nullptr; }
 };
+
+template <class K, class V> struct TMap : std::map<K, V> { const V* Find(const K& k) const { auto it = this->find(k); return it == this->end() ? nullptr : &it->second; } void Add(const K& k, const V& v) { (*this)[k] = v; } };
 
 struct FVector2D
 {

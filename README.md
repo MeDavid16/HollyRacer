@@ -4,18 +4,20 @@ A kart racing game made for Holly Wu: 25 tracks across five cups (Japan, Taiwan,
 
 ## Download and play (Windows)
 
-1. Go to **[Releases](https://github.com/MeDavid16/HollyRacer/releases/latest)** and download **HollyWuRaceGame-Windows.zip** (one file).
-2. Right-click it → **Extract All…**
-3. Open the **Holly Wu Race Game** folder and double-click **HollyRacer.exe**.
+1. Download **HollyWuRaceGame-Setup.exe** from **[Releases](https://github.com/MeDavid16/HollyRacer/releases/latest)**. It's one file, so you can also pass it on by USB stick or a file-sharing link.
+2. Double-click it and choose **Yes**. It installs in about a minute, with no administrator rights needed, and adds **Holly Wu Race Game** shortcuts to the Desktop and Start menu.
+3. Play! The first launch checks your PC and picks matching graphics settings.
 
-The first launch measures your PC once and picks matching graphics settings. If Windows asks to install the Microsoft Visual C++ / DirectX runtime, say Yes (one time only).
+Windows may say "Windows protected your PC" because the installer isn't code-signed: click **More info > Run anyway**.
+To remove the game: **Settings > Apps > Holly Wu Race Game > Uninstall**. Your best times and options are kept.
 Needs Windows 10/11 64-bit and a DirectX 12 graphics card (GTX 1060 / RX 580 or newer).
 
-In the game: **Up/Down** choose, **Left/Right** change track, racer, kart, speed and laps, **Enter** (or gamepad A) to race.
-Drive with W/A/S/D or the arrows (or a gamepad), Space/Shift to drift, E/X/Enter for items, C to look back.
-Esc/P pauses; from the pause screen: Backspace restart, N/M next/previous track, T menu, Q quit.
+**In the game:** Grand Prix (5-race cups with points and a trophy), Quick Race, or Time Trial (beat your record). Pick from 9 animal racers and 9 food karts.
+Menus work with arrow keys or a gamepad: Enter/A selects, Esc/B goes back.
+Drive with W/A/S/D or the arrows (or a gamepad). Drift with Space/Shift, use items with E/X/Enter, look back with C, and pause with P or Start.
+Every stage has its own music, played live in the style of its country: shakuhachi and koto in Japan, erhu in Taiwan, haegeum and piri in Korea, city synths in Singapore, and kulintang gongs and rondalla strings in the Philippines.
 
-No install? The browser version below runs on any computer, phone or tablet.
+No Windows PC? The browser version below runs on any computer, phone or tablet.
 
 ## Folders
 
