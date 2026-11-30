@@ -265,10 +265,12 @@ void AHRTrackActor::BuildScenery()
 			if (USkeletalMesh* SK = Cast<USkeletalMesh>(L.Asset))
 			{
 				USkeletalMeshComponent* S = NewObject<USkeletalMeshComponent>(this);
-				S->SetSkeletalMeshAsset(SK); S->SetComponentTickEnabled(false); S->bEnableUpdateRateOptimizations = true; C = S;
+				S->SetSkeletalMeshAsset(SK); S->SetComponentTickEnabled(false); S->bEnableUpdateRateOptimizations = true;
+				S->bRenderStatic = true; S->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::OnlyTickPoseWhenRendered; C = S; // no per-frame skinning: big CPU/GPU memory saving
 			}
 			else if (UStaticMesh* SM = Cast<UStaticMesh>(L.Asset)) { UStaticMeshComponent* S = NewObject<UStaticMeshComponent>(this); S->SetStaticMesh(SM); C = S; }
 			if (!C) continue;
+			C->LDMaxDrawDistance = 60000.f; C->SetCachedMaxDrawDistance(60000.f); // 600 m
 			C->CreationMethod = EComponentCreationMethod::UserConstructionScript;
 			C->SetCollisionEnabled(ECollisionEnabled::NoCollision); C->SetupAttachment(Root); C->SetRelativeTransform(Xf);
 			C->RegisterComponent(); AddInstanceComponent(C); ++Placed;
@@ -460,21 +462,27 @@ void AHRTrackActor::SyncItems(const FHRRaceSim& Sim, float Time)
 		Item(EHRItem::Mochi, TEXT("/Engine/BasicShapes/Sphere.Sphere"), FLinearColor(1.f, 0.95f, 0.95f), 0.f);
 		Item(EHRItem::Tofu, TEXT("/Engine/BasicShapes/Sphere.Sphere"), FLinearColor(0.5f, 0.85f, 0.3f), 0.5f);
 	}
-	BoxISM->ClearInstances();
+	// Gather this frame's transforms, then update each ISM in one batch (no per-instance render-state rebuilds).
+	auto Apply = [](UInstancedStaticMeshComponent* X, const TArray<FTransform>& Xf)
+	{
+		if (X->GetInstanceCount() == Xf.Num()) { if (Xf.Num()) X->BatchUpdateInstancesTransforms(0, Xf, true, true, false); }
+		else { X->ClearInstances(); if (Xf.Num()) X->AddInstances(Xf, false, true, false); }
+	};
+	TArray<FTransform>& Boxes = ScratchXf.FindOrAdd((uint8)255); Boxes.Reset();
 	for (const FHRItemBox& B : Sim.Boxes)
 		if (B.Respawn <= 0)
-			BoxISM->AddInstance(FTransform(FRotator(Time * 40.f, Time * 90.f, 0), FVector(B.Pos.X * M, B.Pos.Y * M, 150.f), FVector(1.6f)), true);
-	for (auto& KV : ItemISMs) KV.Value->ClearInstances();
+			Boxes.Emplace(FRotator(Time * 40.f, Time * 90.f, 0), FVector(B.Pos.X * M, B.Pos.Y * M, 150.f), FVector(1.6f));
+	Apply(BoxISM, Boxes);
+	for (auto& KV : ItemISMs) ScratchXf.FindOrAdd(KV.Key).Reset();
 	for (const FHRProjectile& P : Sim.Projectiles)
-	{
-		if (TObjectPtr<UInstancedStaticMeshComponent>* X = ItemISMs.Find((uint8)P.Type))
+		if (TArray<FTransform>* A = ItemISMs.Contains((uint8)P.Type) ? ScratchXf.Find((uint8)P.Type) : nullptr)
 		{
 			const float S = P.Type == EHRItem::Boba ? 2.2f : P.Type == EHRItem::Dragon ? 4.f : 1.2f;
 			const float Z = P.Type == EHRItem::Firework ? 900.f * FMath::Clamp(P.Life / 2.4f, 0.f, 1.f) + 100.f : S * 50.f;
-			(*X)->AddInstance(FTransform(FRotator(0, FMath::RadiansToDegrees(FMath::Atan2(P.Vel.Y, P.Vel.X)), 0), FVector(P.Pos.X * M, P.Pos.Y * M, Z), FVector(S)), true);
+			A->Emplace(FRotator(0, FMath::RadiansToDegrees(FMath::Atan2(P.Vel.Y, P.Vel.X)), 0), FVector(P.Pos.X * M, P.Pos.Y * M, Z), FVector(S));
 		}
-	}
 	for (const FHRTrap& Tr : Sim.Traps)
-		if (TObjectPtr<UInstancedStaticMeshComponent>* X = ItemISMs.Find((uint8)Tr.Type))
-			(*X)->AddInstance(FTransform(FRotator::ZeroRotator, FVector(Tr.Pos.X * M, Tr.Pos.Y * M, 60.f), FVector(Tr.Radius * 1.4f, Tr.Radius * 1.4f, Tr.Type == EHRItem::Tofu ? Tr.Radius : 1.2f)), true);
+		if (TArray<FTransform>* A = ItemISMs.Contains((uint8)Tr.Type) ? ScratchXf.Find((uint8)Tr.Type) : nullptr)
+			A->Emplace(FRotator::ZeroRotator, FVector(Tr.Pos.X * M, Tr.Pos.Y * M, 60.f), FVector(Tr.Radius * 1.4f, Tr.Radius * 1.4f, Tr.Type == EHRItem::Tofu ? Tr.Radius : 1.2f));
+	for (auto& KV : ItemISMs) Apply(KV.Value, ScratchXf[KV.Key]);
 }

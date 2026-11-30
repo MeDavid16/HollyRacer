@@ -114,6 +114,31 @@ def make_track_maps():
     les.load_level("/Game/Maps/L_Track_00")
 
 
+def cap_textures(max_size=2048):
+    """Downloaded Megascans/Megaplants ship 4K-8K textures. 2K is plenty at racing speed and
+    cuts video memory and the download size of the packaged game several times over."""
+    reg = unreal.AssetRegistryHelpers.get_asset_registry()
+    changed = 0
+    for root in ("/Game/Fab", "/Game/Megaplant_Library"):
+        if not unreal.EditorAssetLibrary.does_directory_exist(root):
+            continue
+        for path in unreal.EditorAssetLibrary.list_assets(root, recursive=True, include_folder=False):
+            data = unreal.EditorAssetLibrary.find_asset_data(path)
+            if str(data.asset_class_path.asset_name) != "Texture2D":
+                continue
+            tex = data.get_asset()
+            if tex is None:
+                continue
+            w, h = tex.blueprint_get_size_x(), tex.blueprint_get_size_y()
+            cur = tex.get_editor_property("max_texture_size")
+            if max(w, h) > max_size and (cur == 0 or cur > max_size):
+                tex.set_editor_property("max_texture_size", max_size)
+                unreal.EditorAssetLibrary.save_loaded_asset(tex, only_if_is_dirty=False)
+                changed += 1
+    log("capped %d textures to %d px" % (changed, max_size))
+
+
+cap_textures()
 make_surface_material()
 make_surface_material(MAT_VC_PATH, vertex_color=True)
 make_track_maps()

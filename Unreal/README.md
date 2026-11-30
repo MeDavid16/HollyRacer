@@ -6,18 +6,16 @@ This folder is the start of the Unreal version. The browser game in `../web` is 
 
 | Part | File(s) | Status |
 |---|---|---|
-| Game data: 25 tracks, 9 racers, 9 karts, 21 items, 5 cups | `HollyRacer/Content/Data/HollyRacer.json` (made by `Tools/export_data.mjs` from `web/tracks.js`) | Done. Same layouts as the browser game |
-| Race simulation: kart physics, drifting and boost tiers, AI drivers with rubber-banding, laps and positions, item boxes, 11 items | `Source/HollyRacer/Public/HRSim.h`, `Private/HRSim.cpp` | Ported and **verified outside Unreal**: all 25 tracks finish (see "simcheck" below) |
-| Track builder: road, curbs, walls, start line, ground, trees or city blocks, mountains, street lamps | `HRTrackActor.*` | Written, needs first compile |
-| Lighting: Lumen GI and reflections, Virtual Shadow Maps, Sky Atmosphere, Volumetric Clouds, volumetric fog, MegaLights, per-track sun, fog and exposure | `HRTrackActor::BuildEnvironment`, `Config/DefaultEngine.ini` | Written, needs first compile |
-| Karts and drivers, chase camera, keyboard and gamepad controls (Enhanced Input, created in code) | `HRKart.*` | Placeholder shapes, needs real art |
-| Race flow, pause, restart, next track, console test commands | `HRGameMode.*` | Written, needs first compile |
-| HUD: lap, time, best lap, position, item, standings with gaps, minimap, drift charge, countdown, results | `HRHUD.*` | Written, needs first compile |
-| Automated tests (headless) | `Private/Tests/HRTests.cpp` | Written, needs first compile |
-| One-click editor setup: material plus 25 maps | `Content/Python/hr_setup.py` | Written, needs a run |
-| Music and sound, menus, character and kart models, 10 remaining items, hazards (trains, scooters and so on), fly-over banners, weather | (not started) | See the to-do list below |
-
-Important: this code was written without access to Unreal Engine, so it has **not been compiled yet**. The first build will probably report a handful of small errors (for example an Unreal function renamed between versions). They are normally quick to fix. See step 3.
+| Game data: 25 tracks, 9 racers, 9 karts, 21 items, 5 cups | `HollyRacer/Content/Data/HollyRacer.json` (made by `Tools/export_data.mjs` from `web/tracks.js`) | Done |
+| Race simulation: kart physics, drifting and boost tiers, AI with rubber-banding, laps, positions, item boxes, 11 items | `HRSim.*` | Done, tested (simcheck + automation) |
+| Tracks: road, curbs, walls, Megascans road/grass, themed trees (alder, cherry, bamboo, palm), cliffs, city blocks, lamps | `HRTrackActor.*` | Done |
+| Lighting: Lumen GI and reflections, Virtual Shadow Maps, sky, clouds, fog, MegaLights, per-track sun | `HRTrackActor::BuildEnvironment`, `Config/DefaultEngine.ini` | Done |
+| 9 food karts and 9 animal drivers (procedural 3D, spinning/steering wheels), chase camera, keyboard + gamepad | `HRKart.*`, `HRKartArt.*`, `HRProcMesh.*` | Done |
+| Title/select menu (track, racer, kart, 50/100/150cc, laps), pause, restart, next track, quit | `HRGameMode.*`, `HRHUD.*` | Done |
+| HUD: lap, time, best lap, position, item, standings, minimap, drift charge, countdown, results | `HRHUD.*` | Done |
+| Automated tests (headless) | `Private/Tests/HRTests.cpp` | 5/5 pass |
+| Windows package (one zip) | `Tools/Package.bat` | Done, see step 7 |
+| Music and sound, the 10 remaining items, track hazards, weather | (not started) | See the to-do list below |
 
 ## 1. Install the tools (one time, about 1–2 hours of downloading)
 
@@ -136,6 +134,12 @@ In a sensible order:
 7. **Menus.** Title screen (with the PayPal donate button), cup, character and kart select, and settings, built in UMG. Store choices in `UHRGameData` (SelectedRacer, SelectedKart, EngineClass, Laps) before opening a track map.
 8. **Holly touches.** Fly-over cheer banners per track, hidden Holly berries, and the Holly unlock code. All are in the browser version for reference.
 9. **Package.** Platforms → Windows → Package Project. The JSON data is staged automatically (`DefaultGame.ini`).
+
+## 7. Make the one-file Windows download
+
+1. Close the Unreal Editor.
+2. Double-click `Unreal/Tools/Package.bat`. It builds the Shipping game, cooks the 25 maps, and zips everything into `Unreal/Package/HollyWuRaceGame-Windows.zip` (progress and errors: `Unreal/Package/package_log.txt`; `status.txt` says DONE or FAILED). The first run compiles shaders and takes a while.
+3. On GitHub: **Releases → Draft a new release**, tag `v1.0.0`, drag the zip in, **Publish**. Files up to 2 GB are allowed.
 
 ## Keeping both versions in sync
 

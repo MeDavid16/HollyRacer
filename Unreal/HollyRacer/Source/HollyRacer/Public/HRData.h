@@ -131,6 +131,7 @@ public:
 	UPROPERTY(BlueprintReadWrite, Category = "HollyRacer") FString SelectedKart;
 	UPROPERTY(BlueprintReadWrite, Category = "HollyRacer") int32 EngineClass = 100; // 50 / 100 / 150 cc
 	UPROPERTY(BlueprintReadWrite, Category = "HollyRacer") int32 Laps = 3;
+	bool bMenuDone = false; // title/select screen already shown this session
 
 private:
 	FHRGameDataBundle Bundle;

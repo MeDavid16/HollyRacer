@@ -4,11 +4,14 @@
 #include "HRHUD.h"
 #include "HRData.h"
 #include "Engine/World.h"
+#include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "EngineUtils.h"
 #include "Kismet/GameplayStatics.h"
 #include "GameFramework/PlayerController.h"
 #include "Misc/PackageName.h"
+#include "Kismet/KismetSystemLibrary.h"
+#include "GameFramework/GameUserSettings.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogHRGame, Log, All);
 
@@ -37,7 +40,15 @@ void AHRGameMode::InitGame(const FString& MapName, const FString& Options, FStri
 void AHRGameMode::BeginPlay()
 {
 	Super::BeginPlay();
+#if !WITH_EDITOR
+	// First launch of the packaged game: measure the PC once and pick matching quality settings so it runs smoothly
+	if (UGameUserSettings* S = GEngine ? GEngine->GetGameUserSettings() : nullptr)
+		if (S->GetLastCPUBenchmarkResult() < 0.f) { S->RunHardwareBenchmark(); S->ApplyHardwareBenchmarkResults(); }
+#endif
+	const UHRGameData* GD = GetGameInstance() ? GetGameInstance()->GetSubsystem<UHRGameData>() : nullptr;
+	bInMenu = GD && !GD->bMenuDone && !bAutopilot && OptionTrack < 0;
 	StartRace();
+	MenuTrack = Track;
 }
 
 void AHRGameMode::StartRace()
@@ -92,7 +103,7 @@ void AHRGameMode::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	HandleKeys();
-	if (IsPaused() || RaceSim.Karts.Num() == 0) return;
+	if (IsPaused() || RaceSim.Karts.Num() == 0 || bInMenu) return;
 	Clock += DeltaSeconds;
 	FHRInput In;
 	if (RaceSim.Karts.IsValidIndex(RaceSim.PlayerIndex()) && KartActors.IsValidIndex(RaceSim.PlayerIndex()))
@@ -138,11 +149,71 @@ void AHRGameMode::HandleEvents()
 void AHRGameMode::HandleKeys()
 {
 	APlayerController* PC = GetWorld()->GetFirstPlayerController(); if (!PC) return;
+	if (bInMenu) { HandleMenuKeys(PC); return; }
+	if (IsPaused() && PC->WasInputKeyJustPressed(EKeys::Q)) { QuitGame(); return; }
+	if ((IsPaused() || RaceSim.IsFinished()) && (PC->WasInputKeyJustPressed(EKeys::T) || PC->WasInputKeyJustPressed(EKeys::Gamepad_Special_Left))) { EnterMenu(); return; }
 	if (PC->WasInputKeyJustPressed(EKeys::Escape) || PC->WasInputKeyJustPressed(EKeys::P) || PC->WasInputKeyJustPressed(EKeys::Gamepad_Special_Right))
 		UGameplayStatics::SetGamePaused(this, !IsPaused());
 	if (PC->WasInputKeyJustPressed(EKeys::BackSpace) || PC->WasInputKeyJustPressed(EKeys::F5)) RestartRace();
 	if (PC->WasInputKeyJustPressed(EKeys::N) && (RaceSim.IsFinished() || IsPaused())) OpenTrack((Track + 1) % FMath::Max(1, Data() ? Data()->Tracks.Num() : 1));
 	if (PC->WasInputKeyJustPressed(EKeys::M) && IsPaused()) OpenTrack((Track + Data()->Tracks.Num() - 1) % Data()->Tracks.Num());
+}
+
+void AHRGameMode::EnterMenu()
+{
+	if (UHRGameData* GD = GetGameInstance()->GetSubsystem<UHRGameData>()) GD->bMenuDone = false;
+	UGameplayStatics::SetGamePaused(this, false);
+	bInMenu = true; MenuRow = 0; MenuTrack = Track;
+	StartRace();
+}
+
+void AHRGameMode::QuitGame()
+{
+	UKismetSystemLibrary::QuitGame(this, GetWorld()->GetFirstPlayerController(), EQuitPreference::Quit, false);
+}
+
+void AHRGameMode::HandleMenuKeys(APlayerController* PC)
+{
+	UHRGameData* GD = GetGameInstance()->GetSubsystem<UHRGameData>(); const FHRGameDataBundle* D = Data();
+	if (!GD || !D) return;
+	auto Any = [PC](std::initializer_list<FKey> Keys) { for (const FKey& K : Keys) if (PC->WasInputKeyJustPressed(K)) return true; return false; };
+	if (Any({ EKeys::Escape })) { QuitGame(); return; }
+	if (Any({ EKeys::Up, EKeys::W, EKeys::Gamepad_DPad_Up })) MenuRow = (MenuRow + MenuRows - 1) % MenuRows;
+	if (Any({ EKeys::Down, EKeys::S, EKeys::Gamepad_DPad_Down })) MenuRow = (MenuRow + 1) % MenuRows;
+	const int32 Dir = Any({ EKeys::Right, EKeys::D, EKeys::Gamepad_DPad_Right, EKeys::Gamepad_RightShoulder }) ? 1 : Any({ EKeys::Left, EKeys::A, EKeys::Gamepad_DPad_Left, EKeys::Gamepad_LeftShoulder }) ? -1 : 0;
+	bool bRespawn = false;
+	if (Dir != 0)
+	{
+		switch (MenuRow)
+		{
+		case 0: MenuTrack = (MenuTrack + Dir + D->Tracks.Num()) % D->Tracks.Num(); break;
+		case 1:
+		{
+			// step to the next unlocked racer and use that racer's own kart
+			int32 R = GD->SelectedRacer;
+			for (int32 n = 0; n < D->Racers.Num(); ++n) { R = (R + Dir + D->Racers.Num()) % D->Racers.Num(); if (!D->Racers[R].bHidden) break; }
+			GD->SelectedRacer = R; GD->SelectedKart.Reset(); bRespawn = true; break;
+		}
+		case 2:
+		{
+			TArray<FString> Ids; Ids.Add(FString());
+			for (const FHRKartDef& K : D->Karts) if (!K.bHidden) Ids.Add(K.Id);
+			const int32 Cur = FMath::Max(0, Ids.IndexOfByKey(GD->SelectedKart));
+			GD->SelectedKart = Ids[(Cur + Dir + Ids.Num()) % Ids.Num()]; bRespawn = true; break;
+		}
+		case 3: GD->EngineClass = FMath::Clamp(GD->EngineClass + Dir * 50, 50, 150); bRespawn = true; break;
+		case 4: GD->Laps = FMath::Clamp(GD->Laps + Dir, 1, 5); bRespawn = true; break;
+		default: break;
+		}
+	}
+	if (bRespawn) StartRace();
+	const bool bStart = Any({ EKeys::Enter, EKeys::SpaceBar, EKeys::Gamepad_FaceButton_Bottom, EKeys::Gamepad_Special_Right });
+	if (bStart)
+	{
+		GD->bMenuDone = true; bInMenu = false;
+		if (MenuTrack != Track) OpenTrack(MenuTrack);
+		else StartRace();
+	}
 }
 
 void AHRGameMode::Say(const FString& Text, const FLinearColor& Color)

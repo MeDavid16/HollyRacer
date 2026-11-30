@@ -56,6 +56,7 @@ private:
 	UPROPERTY(Transient) TArray<TObjectPtr<UInstancedStaticMeshComponent>> SceneryISMs;
 	UPROPERTY(Transient) TObjectPtr<UInstancedStaticMeshComponent> BoxISM;
 	UPROPERTY(Transient) TMap<uint8, TObjectPtr<UInstancedStaticMeshComponent>> ItemISMs;
+	TMap<uint8, TArray<FTransform>> ScratchXf; // reused each frame, avoids allocations
 
 	FHRTrackDef TrackDef;
 	FHRTrackPath TrackPath;
