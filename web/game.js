@@ -223,14 +223,14 @@
     if (!_poolMat) { const t = Wd.ctex(128, 256, (g, w, h) => { const gr = g.createRadialGradient(w / 2, h * 0.92, 4, w / 2, h * 0.6, h * 0.62); gr.addColorStop(0, 'rgba(255,240,205,1)'); gr.addColorStop(0.45, 'rgba(255,230,180,0.45)'); gr.addColorStop(1, 'rgba(255,220,170,0)'); g.fillStyle = gr; g.fillRect(0, 0, w, h); }); _poolMat = new T.MeshBasicMaterial({ map: t, color: new T.Color(0.3, 0.28, 0.23), transparent: true, blending: T.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 }); _poolMat.userData.keep = true; t.userData = { keep: true }; }
     const g = new T.PlaneGeometry(6.5, 13); g.rotateX(-Math.PI / 2); g.rotateY(Math.PI); const p = new T.Mesh(g, _poolMat); p.position.set(0, 0.06, 8.6); p.renderOrder = 2; return p;
   }
-  function buildWorld(ti) {
+  function buildWorld(ti, mirror) {
     clearWorld();
-    const track = TRACKS[ti]; const q = qual();
+    const track = mirror ? Object.assign({}, TRACKS[ti], { pts: TRACKS[ti].pts.map(([x, z]) => [-x, z]), mirrored: true }) : TRACKS[ti]; const q = qual();
     world = Wd.build(track, renderer, { shadows: q.shadows, shadowSize: q.shadow });
     Wd.linearize(world.root);
     scene.add(world.root); scene.fog = world.fog; scene.environment = null;
     scene.add(fxAdd.points); scene.add(fxNorm.points); fxAdd.clear(); fxNorm.clear();
-    world.ti = ti;
+    world.ti = ti; world.mirror = !!mirror;
     skid = makeSkid(); world.root.add(skid.mesh);
     renderer.shadowMap.needsUpdate = true;
     applyLook();
@@ -266,7 +266,7 @@
   function startRace(cfg) {
     state = 'loading'; showLoading(true, TRACKS[cfg.track].name);
     setTimeout(() => {
-      buildWorld(cfg.track);
+      buildWorld(cfg.track, cfg.mirror);
       const tt = cfg.mode === 'tt';
       const order = [];
       if (tt) order.push(cfg.racer);
@@ -282,8 +282,9 @@
       const ccv = CC[cfg.cc] || CC[100];
       const skills = [0.985, 0.975, 0.965, 0.955, 0.945, 0.935, 0.925];
       karts.filter(k => !k.isPlayer).forEach((k, i) => { k.ai.skill = skills[(i * 3 + cfg.track) % 7] * ccv.ai; });
-      race = { cfg, karts, player: karts.find(k => k.isPlayer), proj: [], traps: [], time: 0, laps: cfg.mode === 'gp' ? 3 : (settings.laps || 3), finishOrder: [], base: ccv.base, endT: 0, finalLap: false, msgs: [], tt, startBoostWindow: false, thrDuring: 0 };
+      race = { cfg, karts, player: karts.find(k => k.isPlayer), proj: [], traps: [], time: 0, laps: (cfg.mode === 'gp' || cfg.mode === 'daily') ? 3 : (settings.laps || 3), finishOrder: [], base: ccv.base, endT: 0, finalLap: false, msgs: [], tt, startBoostWindow: false, thrDuring: 0 };
       if (tt) { race.player.item = 'tea'; race.player.itemCount = 3; }
+      race.worstRank = 0; race.pHits = 0; race.pScore = 0; ghostSetup();
       world.boxes.forEach(b => b.respawn = tt ? 1e9 : 0);
       buildMinimap();
       prewarm();
@@ -291,7 +292,7 @@
       showMenu(null); $('#hud').hidden = false; setTouch(true);
       state = 'intro'; introT = 0;
       cam.yaw = race.player.h; cam.pos.set(race.player.pos.x, 60, race.player.pos.z);
-      showBanner(TRACKS[cfg.track].name, (cfg.mode === 'gp' ? `${CUPS[cfg.cup].name} · Race ${gp.race + 1}/5` : cfg.mode === 'tt' ? 'Time Trial' : 'Quick Race') + ` · ${cfg.cc}cc`);
+      showBanner(TRACKS[cfg.track].name, (cfg.mode === 'gp' ? `${CUPS[cfg.cup].name} · Race ${gp.race + 1}/5` : cfg.mode === 'tt' ? 'Time Trial' : cfg.mode === 'daily' ? 'Daily Challenge: ' + dailyGoalText(cfg.daily) : 'Quick Race') + ` · ${cfg.cc}cc` + (cfg.mirror ? ' · Mirror' : ''));
       AU.playSong(TRACKS[cfg.track].music, 'race');
       if (world.hazards.some(h => h.type === 'truck')) AU.truckStart();
       updateHUD(true);
@@ -330,7 +331,7 @@
   }
   function endDrift(k, cancel) {
     const d = k.drift; if (!d.on) return; d.on = false;
-    if (!cancel && d.tier > 0) { k.boostT = Math.max(k.boostT, [0, 0.7, 1.15, 1.7][d.tier]); k.boostTier = d.tier; if (k.isPlayer) AU.sfx('boost'); }
+    if (!cancel && d.tier > 0) { k.boostT = Math.max(k.boostT, [0, 0.7, 1.15, 1.7][d.tier]); k.boostTier = d.tier; if (k.isPlayer) { AU.sfx('boost'); if (d.tier >= 3) stick('pink'); } }
     d.t = 0; d.tier = 0;
   }
   function giveBoost(k, t) { k.boostT = Math.max(k.boostT, t); k.boostTier = 4; if (k.isPlayer) AU.sfx('boost'); }
@@ -420,6 +421,7 @@
     train: 'The train had right of way. It always does.', rush: 'Pushed onto the 8:15 express!', bullet: 'Out-raced by a bullet train.',
     scooters: 'Scooter swarm! Nobody signals.', deer: 'The deer bowed. You did not.', truck: 'Garbage truck! Für Elise intensifies.', daruma: 'Daruma: fall seven times, stand up eight!', post: 'Bonk!', geyser: 'Launched by an onsen geyser!', rock: 'Falling rocks! The sign did warn you.', takoyaki: 'Flattened by a runaway takoyaki!', duck: 'The ducks had right of way.', cart: 'Crashed into a snack cart. Free samples!', mallet: 'Pounded flat by a mochi mallet!', dragon: 'Trampled by the dragon dance!', shuriken: 'Shuriken’d!', typhoon: 'Swept up by a typhoon!', taiko: 'Knocked back by the taiko beat!', baobomb: 'Scalded by a bao bomb!', koi: 'Carp attack!', wreath: 'Run over by Holly’s wreath!', hareubang: 'The stone grandfather did not budge.', durian: 'Spiky durian! It smells worse up close.', jeepney: 'Jeepney! It stops wherever it wants.', carabao: 'The carabao is not in a hurry.', coconut: 'Coconut! Watch your head.', tangerine: 'Splattered by a Jeju tangerine!', snowball: 'Buried in a giant snowball!', lava: 'Lava vent! Too hot to handle.'
   };
+  if (Wd.SHIT) for (const [k, v] of Object.entries(Wd.SHIT)) HIT_MSG[k] = v[0];
   function hitKart(k, kind, from, at) {
     if (k.catT > 0 && kind !== 'train') return false;
     if (defend(k, kind, from, at)) return false;
@@ -429,9 +431,9 @@
       return false;
     }
     if (k.spinT > 0.3 && kind !== 'firework') return false;
-    const sp = { boba: 1.1, wasabi: 1.2, pachinko: 0.8, mochi: 0.6, tofu: 0, firework: 1.6, ram: 1.0, train: 1.7, rush: 1.7, bullet: 1.7, scooters: 0.9, deer: 0.6, truck: 0.7, daruma: 0.6, post: 0.4, geyser: 1.0, rock: 1.3, hareubang: 0.6, durian: 0.8, jeepney: 1.4, carabao: 0.8, coconut: 0.9, tangerine: 1.0, snowball: 1.2, lava: 1.4, mallet: 1.2, dragon: 1.3, shuriken: 1.0, typhoon: 1.6, taiko: 0.9, baobomb: 1.4, koi: 1.1, wreath: 1.2, takoyaki: 1.2, duck: 0.5, cart: 0.9 }[kind] ?? 1;
+    const sp = { boba: 1.1, wasabi: 1.2, pachinko: 0.8, mochi: 0.6, tofu: 0, firework: 1.6, ram: 1.0, train: 1.7, rush: 1.7, bullet: 1.7, scooters: 0.9, deer: 0.6, truck: 0.7, daruma: 0.6, post: 0.4, geyser: 1.0, rock: 1.3, hareubang: 0.6, durian: 0.8, jeepney: 1.4, carabao: 0.8, coconut: 0.9, tangerine: 1.0, snowball: 1.2, lava: 1.4, mallet: 1.2, dragon: 1.3, shuriken: 1.0, typhoon: 1.6, taiko: 0.9, baobomb: 1.4, koi: 1.1, wreath: 1.2, takoyaki: 1.2, duck: 0.5, cart: 0.9 }[kind] ?? (Wd.SHIT && Wd.SHIT[kind] ? Wd.SHIT[kind][1] : 1);
     if (kind === 'tofu') { k.stinkT = 2.4; k.speed *= 0.75; }
-    else { k.spinT = sp; k.speed *= kind === 'deer' || kind === 'truck' || kind === 'post' || kind === 'daruma' || kind === 'duck' ? 0.45 : 0.15; }
+    else { k.spinT = sp; k.speed *= kind === 'deer' || kind === 'truck' || kind === 'post' || kind === 'daruma' || kind === 'duck' || (Wd.SHIT_GENTLE && Wd.SHIT_GENTLE.has(kind)) ? 0.45 : 0.15; }
     if (kind === 'mochi') k.stuckT = 1.4;
     if (kind === 'firework' || kind === 'train' || kind === 'rush' || kind === 'bullet' || kind === 'geyser' || kind === 'takoyaki' || kind === 'lava' || kind === 'jeepney' || kind === 'dragon' || kind === 'typhoon' || kind === 'baobomb') { k.vy = kind === 'geyser' || kind === 'typhoon' ? 16 : 13; k.launchT = 1; }
     endDrift(k, true);
@@ -895,9 +897,9 @@
           u.g.position.set(x, deer ? 0 : 0, z); u.g.rotation.y = Math.atan2(rx * dirS, rz * dirS) + (deer ? 0 : Math.sin(gtime * 3 + u.off) * 0.1);
           if (deer && u.g.userData.neck) u.g.userData.neck.rotation.x = (d === hz.span) ? 0.9 + Math.sin(gtime * 3) * 0.2 : 0;
           u.x = x; u.z = z;
-          if (hz.type === 'roll') { if (['takoyaki', 'coconut', 'tangerine', 'snowball', 'durian'].includes(hz.kind)) u.spin.rotation.x += hz.speed * dt / ({ coconut: 1.6, tangerine: 2.0, snowball: 2.6, durian: 2.0 }[hz.kind] || 2.4); else if (hz.kind === 'carabao') u.spin.rotation.z = Math.sin(gtime * 6 + u.off) * 0.05; else if (hz.kind === 'jeepney') u.spin.position.y = Math.abs(Math.sin(gtime * 9 + u.off)) * 0.08; else if (hz.kind === 'duck') u.spin.rotation.z = Math.sin(gtime * 10 + u.off * 9) * 0.18; }
+          if (hz.anim) hz.anim(u, gtime, dt, hz.speed); else if (hz.type === 'roll') { if (['takoyaki', 'coconut', 'tangerine', 'snowball', 'durian'].includes(hz.kind)) u.spin.rotation.x += hz.speed * dt / ({ coconut: 1.6, tangerine: 2.0, snowball: 2.6, durian: 2.0 }[hz.kind] || 2.4); else if (hz.kind === 'carabao') u.spin.rotation.z = Math.sin(gtime * 6 + u.off) * 0.05; else if (hz.kind === 'jeepney') u.spin.position.y = Math.abs(Math.sin(gtime * 9 + u.off)) * 0.08; else if (hz.kind === 'duck') u.spin.rotation.z = Math.sin(gtime * 10 + u.off * 9) * 0.18; }
           if (race) for (const k of race.karts) if (k.y < 2 && Math.hypot(k.pos.x - x, k.pos.z - z) < (hz.rad || 2.3) && k.spinT <= 0) hitKart(k, hz.hitKind || hz.type, null);
-          if (pl && !hz.honked && Math.hypot(pl.pos.x - x, pl.pos.z - z) < 45) { hz.honked = true; if (hz.type === 'scooters') AU.sfx('honk', 0.8); if (hz.kind === 'duck') AU.sfx('quack', 0.8); if (hz.kind === 'jeepney' || hz.kind === 'tricycle') AU.sfx('honk', 0.9); }
+          if (pl && !hz.honked && Math.hypot(pl.pos.x - x, pl.pos.z - z) < 45) { hz.honked = true; if (hz.type === 'scooters') AU.sfx('honk', 0.8); if (hz.kind === 'duck') AU.sfx('quack', 0.8); if (hz.kind === 'jeepney' || hz.kind === 'tricycle') AU.sfx('honk', 0.9); if (hz.kind === 'cat' || hz.kind === 'otter') AU.sfx('cat', 0.5); if (hz.kind === 'crowd') AU.sfx('whistle', 0.6); if (hz.kind === 'kalesa' || hz.kind === 'pony') AU.sfx('clang', 0.4); }
         }
       } else if (hz.type === 'truck') {
         hz.frac += hz.speed * dt / S.step; while (hz.frac >= 1) { hz.frac -= 1; hz.idx = (hz.idx + 1) % S.N; }
@@ -936,9 +938,9 @@
         if (o.kind === 'daruma') { o.g.rotation.z = Math.sin(gtime * 1.8 + o.ph) * 0.06 + Math.sin(gtime * 11) * o.wob * 0.45; o.g.rotation.x = Math.cos(gtime * 1.5 + o.ph) * 0.04; }
         for (const k of ks) {
           const dx = k.pos.x - o.x, dz = k.pos.z - o.z, d = Math.hypot(dx, dz), rr = o.r + 1.4; if (d >= rr || k.y > 2.5) continue;
-          if (o.scatter) { o.alive = false; o.respawn = 9; const sp = Math.max(10, k.speed); o.vx = Math.sin(k.h) * sp * 0.7 + (Math.random() - 0.5) * 8; o.vz = Math.cos(k.h) * sp * 0.7 + (Math.random() - 0.5) * 8; o.vy = 9 + Math.random() * 4; o.y = 0.1; k.speed *= 0.85; if (k.isPlayer) { AU.sfx('bump', 0.6); cam.shake = 0.15; } burst({ x: o.x, y: 0.5, z: o.z }, o.kind === 'lantern' ? COL.red : COL.flame, 8); break; }
+          if (o.scatter) { o.alive = false; o.respawn = 9; const sp = Math.max(10, k.speed); o.vx = Math.sin(k.h) * sp * 0.7 + (Math.random() - 0.5) * 8; o.vz = Math.cos(k.h) * sp * 0.7 + (Math.random() - 0.5) * 8; o.vy = 9 + Math.random() * 4; o.y = 0.1; k.speed *= 0.85; if (k.isPlayer) { AU.sfx('bump', 0.6); cam.shake = 0.15; if (HIT_MSG[o.kind] && (!k._scatMsgT || gtime - k._scatMsgT > 6)) { k._scatMsgT = gtime; toast(HIT_MSG[o.kind]); } if (window.__stick) __stick('scatter', o.kind); } burst({ x: o.x, y: 0.5, z: o.z }, o.kind === 'lantern' ? COL.red : COL.flame, 8); break; }
           const nx = dx / (d || 1), nz = dz / (d || 1); k.pos.x = o.x + nx * rr; k.pos.z = o.z + nz * rr; o.wob = 1;
-          if (k.wallCD <= 0) { k.wallCD = 0.4; if (k.speed > 24 && k.catT <= 0) hitKart(k, ['daruma', 'hareubang', 'durian'].includes(o.kind) ? o.kind : 'post', null); else { k.speed *= 0.55; if (k.isPlayer) AU.sfx('bump'); } }
+          if (k.wallCD <= 0) { k.wallCD = 0.4; if (k.speed > 24 && k.catT <= 0) hitKart(k, ['daruma', 'hareubang', 'durian'].includes(o.kind) || (Wd.SHIT && Wd.SHIT[o.kind]) ? o.kind : 'post', null); else { k.speed *= 0.55; if (k.isPlayer) AU.sfx('bump'); } }
         }
       } else if (o.type === 'geyser') {
         const t = (gtime + o.phase) % o.period; const erupt = t > 1.7 && t < 3.5; o.state = t < 1.7 ? 1 : erupt ? 2 : 0;
@@ -965,7 +967,7 @@
     else if (k.isPlayer && k.lap === 1) k.lapStart = race.time;
     if (k.lap > race.laps && !k.finished) {
       k.finished = true; k.finishTime = race.time; race.finishOrder.push(k);
-      if (k.isPlayer) { state = 'finished'; race.endT = 0; AU.sfx('finish'); AU.setIntensity(0.8); const place = race.finishOrder.length; showCenter(place === 1 ? 'WINNER!' : 'FINISH!', place <= 3 ? 'gold' : ''); toast(`You finished ${ORD(place)} · ${fmt(k.finishTime)}`, true); if (race.tt) { const best = store.get('best_' + TRACKS[race.cfg.track].id, null); if (best == null || k.finishTime < best) { store.set('best_' + TRACKS[race.cfg.track].id, k.finishTime); race.newBest = true; } } }
+      if (k.isPlayer) { state = 'finished'; race.endT = 0; AU.sfx('finish'); AU.setIntensity(0.8); const place = race.finishOrder.length; showCenter(place === 1 ? 'WINNER!' : 'FINISH!', place <= 3 ? 'gold' : ''); toast(`You finished ${ORD(place)} · ${fmt(k.finishTime)}`, true); if (race.tt) { const bk = 'best_' + trackKey(race.cfg.track, race.cfg.mirror), best = store.get(bk, null); if (best == null || k.finishTime < best) { store.set(bk, k.finishTime); race.newBest = true; ghostSave(k); } } onPlayerFinish(k, place); }
       return;
     }
     if (k.isPlayer && k.lap >= 2) {
@@ -1023,8 +1025,11 @@
         giveBoost(k, 0.9); AU.sfx('cat'); burst({ x: b.x, y: 1.5, z: b.z }, COL.red, 30);
         toast(`Holly berry found! (${foundBerries.size}/${TRACKS.length * 3})`, true);
         if (foundBerries.size >= 10 && !hollyOn) setTimeout(() => unlockHolly('berries'), 1200);
+        if (foundBerries.size >= 10) stick('berry10'); if (foundBerries.size >= TRACKS.length * 3) stick('berry_all');
       }
     }
+    if (race.player && state === 'race' && race.time > 8) race.worstRank = Math.max(race.worstRank || 0, race.player.rank || 0);
+    ghostUpdate(dt);
     kartCollisions(dt);
     updateProjectiles(dt);
     updateEnts(dt);
@@ -1105,6 +1110,9 @@
   // ---------------- camera ----------------
   function updateCamera(dt, inp) {
     const k = race.player; if (!k) return;
+    // safety: a NaN anywhere in the player state would blank the whole screen through the bloom pass
+    if (!isFinite(k.pos.x) || !isFinite(k.pos.z) || !isFinite(k.h) || !isFinite(k.speed) || !isFinite(k.y)) { const S = world.S, i = k.idx || 0; k.pos.x = S.px[i]; k.pos.z = S.pz[i]; k.h = Math.atan2(S.tx[i], S.tz[i]); k.speed = 0; k.y = 0; k.vy = 0; }
+    if (!isFinite(cam.yaw)) cam.yaw = k.h;
     const look = inp && inp.look;
     if (k.spinT <= 0) cam.yaw = lerpAng(cam.yaw, k.h + (k.drift.on ? k.drift.dir * 0.12 : 0), 1 - Math.exp(-6 * dt));
     const boosting = k.boostT > 0 || k.catT > 0;
@@ -1263,16 +1271,21 @@
       <nav class="mainnav">
         <button data-a="mode" data-m="gp" autofocus><b>Grand Prix</b><small>5 races, points, a trophy</small></button>
         <button data-a="mode" data-m="quick"><b>Quick Race</b><small>Any track, 8 racers</small></button>
-        <button data-a="mode" data-m="tt"><b>Time Trial</b><small>Solo, 3 bubble teas, beat your best</small></button>
-        <div class="row2"><button data-a="howto">How to play</button><button data-a="settings">Settings</button></div>
+        <button data-a="mode" data-m="tt"><b>Time Trial</b><small>Solo, 3 bubble teas, race your own ghost</small></button>
+        ${(() => { const d = dailyToday(), dl = daily(), done = dl.last === d.day; return `<button data-a="daily" class="dailybtn${done ? ' done' : ''}"><b>Daily Challenge${done ? ' ✓' : ''}</b><small>${TRACKS[d.track].name} · ${RACERS[d.racer].name} · ${dailyGoalText(d)}${dl.streak && (done || dl.last >= dayKey(new Date(Date.now() - 864e5))) ? ` · streak ${dl.streak}` : ''}</small></button>`; })()}
+        <div class="row2 row3"><button data-a="stickers">Sticker book <small>${stickers.size}/${STICKERS.length}</small></button><button data-a="howto">How to play</button><button data-a="settings">Settings</button></div>
       </nav>
       <p class="hint">${isTouch ? 'Tap to choose' : 'Arrow keys + Enter, mouse, or a gamepad'}</p>
-      <p class="berrybar">Holly berries found: <b>${foundBerries.size}</b>/${TRACKS.length * 3}${hollyOn ? ' · Holly is racing ♥' : ''}</p><p class="dedic">Made for Holly Wu, the fastest racer we know.</p>
+      <p class="berrybar">Holly berries found: <b>${foundBerries.size}</b>/${TRACKS.length * 3} · Trophies: <b>${Object.keys(trophies).length}</b>/15${hollyOn ? ' · Holly is racing ♥' : ''}</p><p class="dedic">Made for Holly Wu, the fastest racer we know.</p>
       <a class="donate" href="https://paypal.me/medavid16" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#003087" d="M7.5 21H4.3a.6.6 0 0 1-.6-.7L6.5 3.5A.8.8 0 0 1 7.3 3h6.4c3.2 0 5.2 1.6 4.7 4.6-.6 3.6-3 5-6.3 5H10a.8.8 0 0 0-.8.7z"/><path fill="#009cde" d="M19.6 8.1c-.6 3.4-2.9 5.3-6.4 5.3h-1.5l-1 6.2a.6.6 0 0 1-.6.5H8l.2-1.2 1-6.1a.8.8 0 0 1 .8-.7h1.6c3.3 0 5.7-1.4 6.3-5 .1-.4.1-.8.1-1.1 1.2.6 1.8 1.6 1.6 2.1z"/></svg>Donate to the creator <small>paypal.me/medavid16</small></a></section>`, 'm-title');
     menuCam = 'orbit';
   }
   const ACT = {
     mode(d) { pendingCfg.mode = d.m; if (d.m === 'gp') cupScreen(); else trackScreen(0); },
+    daily() { const d = dailyToday(); gp = null; startRace({ mode: 'daily', track: d.track, racer: d.racer, kart: RACERS[d.racer].kart, cc: d.cc, mirror: d.mirror, daily: d, cup: TRACKS[d.track].cup }); },
+    stickers() { stickerScreen(); },
+    mirror(d) { pendingCfg.mirror = d.v === '1'; racerScreen(); },
+    lockedMirror() { notice('Win a gold Holly Cup in any Grand Prix to unlock Mirror mode.'); },
     back() { titleScreen(); },
     howto() {
       showMenu(`<section class="panel wide"><h2>How to play</h2>
@@ -1304,7 +1317,7 @@
       else gp = null;
       startRace(Object.assign({}, c));
     },
-    toCupOrTrack() { if (pendingCfg.mode === 'gp') cupScreen(); else trackScreen(TRACKS[pendingCfg.track].cup); },
+    toCupOrTrack() { if (race && race.cfg.mode === 'daily') { ACT.menu(); return; } if (pendingCfg.mode === 'gp') cupScreen(); else trackScreen(TRACKS[pendingCfg.track].cup); },
     next() { gp.race++; if (gp.race >= 5) { gpFinal(); return; } pendingCfg.track = CUPS[gp.cup].tracks[gp.race]; startRace(Object.assign({}, pendingCfg, { track: pendingCfg.track })); },
     retry() { if (gp) { gp.points = gp.prevPoints.slice(); } startRace(Object.assign({}, race.cfg)); },
     menu() { gp = null; returnToMenu(); },
@@ -1320,7 +1333,7 @@
   function cupScreen() {
     showMenu(`<section class="panel cuppanel"><h2>Choose a cup</h2><div class="cups">${CUPS.map((c, i) => `<button class="cup c${i}" data-a="cup" data-i="${i}" ${i === pendingCfg.cup ? 'autofocus' : ''}>
       <div class="emb">${[EMB_TORII, EMB_TEA, EMB_KR, EMB_SG, EMB_PH][i]}</div>
-      <b>${c.name}</b><small>${c.sub}</small><ol>${c.tracks.map(t => `<li>${TRACKS[t].name}</li>`).join('')}</ol></button>`).join('')}</div>
+      <b>${c.name}</b><small>${c.sub}</small><span class="tro">${[50, 100, 150].map(cc => `<i class="${trophies[i + '_' + cc] || 'none'}" title="${cc}cc">${cc}</i>`).join('')}</span><ol>${c.tracks.map(t => `<li>${TRACKS[t].name}</li>`).join('')}</ol></button>`).join('')}</div>
       <button data-a="back" data-back class="ghost">Back</button></section>`, 'm-panel');
   }
   function trackScreen(cup) {
@@ -1346,9 +1359,16 @@
       </div><div class="rinfo"><h3>${r.name} <small>the ${r.species}</small></h3><p class="kname">in the <b>${K.name}</b> · ${sizeWord} · ${K.desc}</p>
         <dl><dt>Speed</dt><dd>${bar(r.spd + K.spd, r.spd)}</dd><dt>Acceleration</dt><dd>${bar(r.acc + K.acc, r.acc)}</dd><dt>Handling</dt><dd>${bar(r.han + K.han, r.han)}</dd></dl>
         <div class="seg">${pendingCfg.mode !== 'tt' ? [50, 100, 150].map(v => `<button data-a="cc" data-v="${v}" class="${pendingCfg.cc === v ? 'on' : ''}">${v}cc</button>`).join('') : ''}</div>
+        <div class="seg mir">${mirrorUnlocked() ? `<button data-a="mirror" data-v="0" class="${pendingCfg.mirror ? '' : 'on'}">Normal</button><button data-a="mirror" data-v="1" class="${pendingCfg.mirror ? 'on' : ''}">Mirror ⇋</button>` : '<button data-a="lockedMirror" class="locked">Mirror ⇋ · win a gold cup to unlock</button>'}</div>
         <button class="go" data-a="go">Race! <small>${pendingCfg.mode === 'gp' ? CUPS[pendingCfg.cup].name : TRACKS[pendingCfg.track].name}</small></button>
         <button data-a="toCupOrTrack" data-back class="ghost">Back</button></div></section>`, 'm-racer');
     previewRacer(pendingCfg.racer);
+  }
+  function stickerScreen() {
+    showMenu(`<section class="panel wide"><h2>Sticker book <small>${stickers.size}/${STICKERS.length}</small></h2>
+      <div class="stickers">${STICKERS.map(([id, name, desc, glyph, col]) => { const on = stickers.has(id); return `<div class="stk ${on ? 'on' : ''}" style="--c:${col}"><i>${on ? glyph : '?'}</i><b>${on ? name : '???'}</b><small>${desc}</small></div>`; }).join('')}</div>
+      <p class="note">Daily streak best: <b>${daily().best || 0}</b> · Tracks raced: <b>${store.get('raced', []).length}</b>/${TRACKS.length} · Things knocked over: <b>${store.get('scatterN', 0)}</b></p>
+      <button data-a="back" data-back autofocus>Back</button></section>`, 'm-panel');
   }
   function settingsScreen(from) {
     const qs = ['auto', 'high', 'medium', 'low'];
@@ -1385,16 +1405,131 @@
   }
   $('#pauseBtn').addEventListener('click', () => { AU.init(); if (state === 'race' || state === 'countdown' || state === 'paused') togglePause(); });
 
+  // ---------------- replayability: trophies, mirror, ghosts, daily challenge, sticker book ----------------
+  const TROPHY_RANK = { gold: 3, silver: 2, bronze: 1 };
+  const trophies = store.get('trophies', {}); // `${cup}_${cc}` -> 'gold' | 'silver' | 'bronze'
+  function saveTrophy(cup, cc, t) { const k = cup + '_' + cc; if (!trophies[k] || TROPHY_RANK[t] > TROPHY_RANK[trophies[k]]) { trophies[k] = t; store.set('trophies', trophies); } }
+  const bestTrophy = cup => [50, 100, 150].map(cc => trophies[cup + '_' + cc]).filter(Boolean).sort((a, b) => TROPHY_RANK[b] - TROPHY_RANK[a])[0] || null;
+  const mirrorUnlocked = () => Object.values(trophies).includes('gold');
+  const trackKey = (ti, mirror) => TRACKS[ti].id + (mirror ? '_m' : '');
+
+  // sticker book: silly little achievements, saved forever
+  const STICKERS = [
+    ['first_win', 'First Place Feeling', 'Win any race', '1st', '#f0b400'],
+    ['gold_cup', 'Holly Approved', 'Win a gold Holly Cup', '★', '#f0c040'],
+    ['all_gold', 'Trophy Cabinet Full', 'Gold in all five cups', '★5', '#ffd23a'],
+    ['kiasu', 'Kiasu Champion', 'Win at 150cc (scared to lose, so you didn’t)', '150', '#e8102a'],
+    ['clean', 'Not a Scratch', 'Win without getting hit once', '◎', '#3ab0ff'],
+    ['comeback', 'Last Is Just First Backwards', 'Win after being in last place', '8→1', '#9a5aff'],
+    ['pink', 'Pink Sparks', 'Fire a pink mini-turbo', '≫', '#ff5ab0'],
+    ['mirror_win', 'Upside Brain', 'Win a race in Mirror mode', '⇋', '#7ae0ff'],
+    ['holly_tt', 'Sorry, Holly', 'Beat Holly’s Time Trial record', '⏱', '#ff7ab0'],
+    ['ghost', 'Ghost Buster', 'Beat your own Time Trial ghost', '👻', '#c8d4ff'],
+    ['daily', 'Daily Dumpling', 'Finish a Daily Challenge', 'D', '#ffb43a'],
+    ['streak7', 'Seven-Day Steamer', 'Daily Challenge streak of 7', '7', '#ff7a2a'],
+    ['berry10', 'Berry Picker', 'Find 10 holly berries', '♥', '#e8202a'],
+    ['berry_all', 'Berry Hoarder', 'Find all 75 holly berries', '♥75', '#b80c2a'],
+    ['tourist', 'Passport Full of Stamps', 'Race on all 25 tracks', '25', '#2aa86a'],
+    ['train', 'Looked Both Ways (Eventually)', 'Get flattened by a train', '!', '#7a7a8a'],
+    ['menace', 'Snack Menace', 'Hit rivals 8 times in one race', '8', '#ff4a3a'],
+    ['bowling', 'Chope Bowling', 'Knock over 30 tissue packs, stools and toys', '⚑', '#4ad0a0'],
+    ['dragon', 'Dragon Dancer', 'Use the Dragon Dance item', '龍', '#e8241a'],
+    ['night', 'Night Market Hero', 'Win a race on a night track', '☾', '#4a5aff'],
+  ];
+  const stickers = new Set(store.get('stickers', []));
+  let stickQ = [], stickTO = null;
+  function stick(id) {
+    if (stickers.has(id)) return; const s = STICKERS.find(x => x[0] === id); if (!s) return;
+    stickers.add(id); store.set('stickers', [...stickers]);
+    stickQ.push(s); if (!stickTO) nextSticker();
+  }
+  function nextSticker() { const s = stickQ.shift(); if (!s) { stickTO = null; return; } notice(`Sticker unlocked: ${s[1]}!`); AU.sfx('select'); stickTO = setTimeout(nextSticker, 3800); }
+  window.__stick = (ev, kind) => { if (ev === 'scatter') { const n = store.get('scatterN', 0) + 1; store.set('scatterN', n); if (n >= 30) stick('bowling'); } };
+  { const _hk = hitKart; hitKart = function (k, kind, from, at) { const r = _hk(k, kind, from, at); if (r !== false && race) { if (k.isPlayer) { race.pHits = (race.pHits || 0) + 1; if (kind === 'train') stick('train'); } if (from && from.isPlayer && k !== from && (race.pScore = (race.pScore || 0) + 1) >= 8) stick('menace'); } return r; }; }
+  { const _ui = useItem; useItem = function (k, back) { if (k.isPlayer && k.item === 'dragon') stick('dragon'); return _ui(k, back); }; }
+
+  // daily challenge: same track, racer, cc and goal for everyone on a given day
+  const dayKey = (d = new Date()) => d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate();
+  const GOALS = [
+    { id: 'win', text: 'Win the race', ok: (pl, place) => place === 1 },
+    { id: 'podium', text: 'Finish on the podium (top 3)', ok: (pl, place) => place <= 3 },
+    { id: 'clean', text: 'Top 3 and get hit no more than twice', ok: (pl, place) => place <= 3 && (race.pHits || 0) <= 2 },
+    { id: 'fast', text: 'Top 3 with a lap under the target time', ok: (pl, place, tgt) => place <= 3 && pl.bestLap && pl.bestLap <= tgt },
+  ];
+  function dailyToday() {
+    let s = dayKey() * 2654435761 >>> 0; const rnd = () => { s = (s + 0x6D2B79F5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    const track = Math.floor(rnd() * TRACKS.length);
+    const racers = RACERS.map((r, i) => i).filter(i => !RACERS[i].hidden);
+    const racer = racers[Math.floor(rnd() * racers.length)];
+    const cc = rnd() < 0.5 ? 100 : 150, goal = GOALS[Math.floor(rnd() * GOALS.length)];
+    const target = Math.round(hollyRecord(track, cc) / 3 * 1.06 * 10) / 10; // a little slower than Holly's lap pace
+    const mirror = rnd() < 0.25;
+    return { day: dayKey(), track, racer, cc, goal, target, mirror };
+  }
+  const daily = () => store.get('daily', { last: 0, streak: 0, best: 0 });
+  function dailyGoalText(d) { return d.goal.id === 'fast' ? `Top 3 with a lap under ${fmt(d.target)}` : d.goal.text; }
+
+  // time-trial ghost: your best run, replayed as a see-through kart
+  function ghostLoad(ti, mirror) { const g = store.get('ghost_' + trackKey(ti, mirror), null); return g && g.d && g.d.length > 8 ? g : null; }
+  function ghostSetup() {
+    race.rec = []; race.recT = 0;
+    if (!race.tt) return;
+    const g = ghostLoad(race.cfg.track, race.cfg.mirror); if (!g) return;
+    const m = Wd.makeKart(RACERS[g.racer] || RACERS[0], 0, world.env, g.kart); Wd.linearize(m.root);
+    m.root.traverse(o => { if (!o.material) return; const mk = mm => { const c = mm.clone(); c.transparent = true; c.opacity = 0.38; c.depthWrite = false; c.emissive && c.emissive.setRGB(0.15, 0.25, 0.5); return c; }; o.material = Array.isArray(o.material) ? o.material.map(mk) : mk(o.material); o.castShadow = false; });
+    world.root.add(m.root); race.ghost = { g, m, n: g.d.length / 4 };
+    setTimeout(() => tip(`Racing your ghost: ${fmt(g.t)}`), 2500);
+  }
+  const GHOST_HZ = 8;
+  function ghostUpdate(dt) {
+    const pl = race.player;
+    if (state === 'race' && !pl.finished && race.rec.length < 4 * GHOST_HZ * 900) {
+      race.recT -= dt; if (race.recT <= 0) { race.recT += 1 / GHOST_HZ; race.rec.push(Math.round(pl.pos.x * 10) / 10, Math.round(pl.pos.z * 10) / 10, Math.round(pl.y * 10) / 10, Math.round(pl.h * 100) / 100); }
+    }
+    const G = race.ghost; if (!G) return;
+    const f = race.time * GHOST_HZ, i = Math.min(G.n - 2, Math.floor(f)), u = Math.min(1, f - i), d = G.g.d, a = i * 4, b = a + 4;
+    const r = G.m.root; r.visible = state !== 'intro' && i < G.n - 2;
+    let dh = d[b + 3] - d[a + 3]; dh = Math.atan2(Math.sin(dh), Math.cos(dh));
+    r.position.set(d[a] + (d[b] - d[a]) * u, d[a + 2] + (d[b + 2] - d[a + 2]) * u, d[a + 1] + (d[b + 1] - d[a + 1]) * u); r.rotation.y = d[a + 3] + dh * u;
+    if (G.m.wheels) for (const w of G.m.wheels) w.rotation.x += 40 * dt;
+  }
+  function ghostSave(pl) { if (race.rec && race.rec.length > 32) store.set('ghost_' + trackKey(race.cfg.track, race.cfg.mirror), { t: pl.finishTime, racer: pl.ri, kart: race.cfg.kart, d: race.rec }); }
+
+  // stickers and records checked when the player crosses the line
+  function onPlayerFinish(pl, place) {
+    const cfg = race.cfg;
+    const raced = new Set(store.get('raced', [])); if (!raced.has(TRACKS[cfg.track].id)) { raced.add(TRACKS[cfg.track].id); store.set('raced', [...raced]); } if (raced.size >= TRACKS.length) stick('tourist');
+    if (!race.tt && place === 1) {
+      stick('first_win'); if (cfg.cc === 150) stick('kiasu'); if (!(race.pHits > 0)) stick('clean'); if (race.worstRank >= race.karts.length - 1) stick('comeback');
+      if (cfg.mirror) stick('mirror_win'); if (world.theme.night) stick('night');
+    }
+    if (race.tt) {
+      if (pl.finishTime <= hollyRecord(cfg.track, cfg.cc)) stick('holly_tt');
+      if (race.ghost && pl.finishTime < race.ghost.g.t) stick('ghost');
+    }
+    if (cfg.mode === 'daily') {
+      const d = cfg.daily, ok = d.goal.ok(pl, place, d.target), dl = daily();
+      race.dailyOk = ok;
+      if (ok && dl.last !== d.day) {
+        const y = new Date(); y.setDate(y.getDate() - 1);
+        dl.streak = dl.last === dayKey(y) ? dl.streak + 1 : 1; dl.last = d.day; dl.best = Math.max(dl.best || 0, dl.streak); store.set('daily', dl);
+        stick('daily'); if (dl.streak >= 7) stick('streak7');
+      }
+    }
+  }
+
   function showResults() {
     const fo = race.finishOrder, isGP = !!gp;
     if (isGP) { gp.prevPoints = gp.points.slice(); fo.forEach((k, i) => gp.points[k.ri] += POINTS[i]); gp.history.push(fo.map(k => k.ri)); }
     const pl = race.player, place = fo.indexOf(pl) + 1;
-    const rows = race.tt ? `<tr class="me"><td>—</td><td><i style="background:${pl.rc.color}"></i>${pl.rc.name}</td><td>${fmt(pl.finishTime)}</td><td>${race.newBest ? 'New best!' : 'Best ' + fmt(store.get('best_' + TRACKS[race.cfg.track].id, Infinity))}<br><small>${pl.finishTime <= hollyRecord(race.cfg.track, race.cfg.cc) ? 'You beat Holly’s record!' : 'Holly is faster by ' + (pl.finishTime - hollyRecord(race.cfg.track, race.cfg.cc)).toFixed(2) + 's'}</small></td></tr>`
+    const rows = race.tt ? `<tr class="me"><td>—</td><td><i style="background:${pl.rc.color}"></i>${pl.rc.name}</td><td>${fmt(pl.finishTime)}</td><td>${race.newBest ? 'New best!' : 'Best ' + fmt(store.get('best_' + trackKey(race.cfg.track, race.cfg.mirror), Infinity))}<br><small>${pl.finishTime <= hollyRecord(race.cfg.track, race.cfg.cc) ? 'You beat Holly’s record!' : 'Holly is faster by ' + (pl.finishTime - hollyRecord(race.cfg.track, race.cfg.cc)).toFixed(2) + 's'}</small></td></tr>`
       : fo.map((k, i) => `<tr class="${k.isPlayer ? 'me' : ''}"><td>${i + 1}</td><td><i style="background:${k.rc.color}"></i>${k.rc.name}</td><td>${fmt(k.finishTime)}</td><td>${isGP ? `+${POINTS[i]} <b>${gp.points[k.ri]}</b>` : ''}</td></tr>`).join('');
     const title = race.tt ? (pl.finishTime <= hollyRecord(race.cfg.track, race.cfg.cc) ? 'Holly’s record broken!' : 'Time Trial') : place === 1 ? (Math.random() < 0.4 ? 'You won! Holly would be proud.' : 'You won!') : `You finished ${ORD(place)}`;
     const btns = isGP ? `<button data-a="next" autofocus>${gp.race >= 4 ? 'See final standings' : 'Next race'}</button><button data-a="retry">Retry race</button><button data-a="menu" class="ghost">Quit to menu</button>`
-      : `<button data-a="retry" autofocus>Race again</button><button data-a="toCupOrTrack">Choose track</button><button data-a="menu" class="ghost">Main menu</button>`;
-    showMenu(`<section class="panel results"><h2>${title}</h2><p class="sub">${TRACKS[race.cfg.track].name}${isGP ? ` · ${CUPS[gp.cup].name} race ${gp.race + 1}/5` : ''}</p>
+      : `<button data-a="retry" autofocus>Race again</button><button data-a="toCupOrTrack">${race.cfg.mode === 'daily' ? 'Main menu' : 'Choose track'}</button>${race.cfg.mode === 'daily' ? '' : '<button data-a="menu" class="ghost">Main menu</button>'}`;
+    const dl = daily(), extra = race.cfg.mode === 'daily' ? `<p class="dailyres ${race.dailyOk ? 'ok' : 'no'}">${race.dailyOk ? `Daily Challenge complete! Streak: <b>${dl.streak}</b> day${dl.streak === 1 ? '' : 's'}` : `Daily goal missed: ${dailyGoalText(race.cfg.daily)}. Try again!`}</p>`
+      : race.tt && race.ghost ? `<p class="dailyres ${pl.finishTime < race.ghost.g.t ? 'ok' : 'no'}">${pl.finishTime < race.ghost.g.t ? `You beat your ghost by ${(race.ghost.g.t - pl.finishTime).toFixed(2)}s` : `Your ghost wins by ${(pl.finishTime - race.ghost.g.t).toFixed(2)}s. It never eats lunch.`}</p>` : '';
+    showMenu(`<section class="panel results"><h2>${title}</h2><p class="sub">${TRACKS[race.cfg.track].name}${race.cfg.mirror ? ' (Mirror)' : ''}${isGP ? ` · ${CUPS[gp.cup].name} race ${gp.race + 1}/5` : ''}</p>${extra}
       <table><thead><tr><th>#</th><th>Racer</th><th>Time</th><th>${isGP ? 'Points' : ''}</th></tr></thead><tbody>${rows}</tbody></table>
       <div class="btns">${btns}</div></section>`, 'm-results');
     $('#hud').hidden = true; setTouch(false);
@@ -1404,8 +1539,9 @@
     const order = RACERS.map((_, i) => i).sort((a, b) => gp.points[b] - gp.points[a]);
     const pi = order.indexOf(pendingCfg.racer) + 1;
     const trophy = pi <= 3 ? ['gold', 'silver', 'bronze'][pi - 1] : null;
+    if (trophy) { saveTrophy(gp.cup, pendingCfg.cc, trophy); if (trophy === 'gold') stick('gold_cup'); if (CUPS.every((c, i) => bestTrophy(i) === 'gold')) stick('all_gold'); }
     showMenu(`<section class="panel results final"><div class="trophy ${trophy || 'none'}"><svg viewBox="0 0 64 64"><path d="M18 8h28v10c0 10-6 18-14 18S18 28 18 18z"/><path d="M18 12H8c0 8 4 12 10 13M46 12h10c0 8-4 12-10 13" fill="none" stroke-width="4"/><rect x="28" y="36" width="8" height="10"/><rect x="20" y="46" width="24" height="8" rx="2"/></svg></div>
-      <h2>${trophy ? `${trophy[0].toUpperCase() + trophy.slice(1)} Holly Cup!` : `${ORD(pi)} overall`}</h2>${trophy === 'gold' ? '<p class="sub">Holly Wu personally hands you the trophy. ♥</p>' : ''}<p class="sub">${CUPS[gp.cup].name} · ${pendingCfg.cc}cc final standings</p>
+      <h2>${trophy ? `${trophy[0].toUpperCase() + trophy.slice(1)} Holly Cup!` : `${ORD(pi)} overall`}</h2>${trophy === 'gold' ? `<p class="sub">Holly Wu personally hands you the trophy. ♥${Object.values(trophies).filter(t => t === 'gold').length === 1 ? '<br><b>Mirror mode unlocked!</b>' : ''}</p>` : ''}<p class="sub">${CUPS[gp.cup].name} · ${pendingCfg.cc}cc final standings</p>
       <table><thead><tr><th>#</th><th>Racer</th><th>Points</th></tr></thead><tbody>${order.map((ri, i) => `<tr class="${ri === pendingCfg.racer ? 'me' : ''}"><td>${i + 1}</td><td><i style="background:${RACERS[ri].color}"></i>${RACERS[ri].name}</td><td><b>${gp.points[ri]}</b></td></tr>`).join('')}</tbody></table>
       <div class="btns"><button data-a="menu" autofocus>Main menu</button></div></section>`, 'm-results');
     if (trophy) { AU.sfx('finish'); for (let i = 0; i < 200; i++) setTimeout(() => confetti(), i * 15); }
@@ -1601,7 +1737,10 @@
     get state() { return state; }, get race() { return race; }, get world() { return world; }, renderer, camera, scene,
     start(track, racer = 0, mode = 'quick', cc = 150) { pendingCfg = Object.assign(pendingCfg, { track, racer, mode, cc, cup: TRACKS[track].cup }); gp = mode === 'gp' ? { cup: TRACKS[track].cup, race: 0, points: RACERS.map(() => 0), history: [] } : null; startRace(Object.assign({}, pendingCfg)); },
     skipIntro() { introT = 99; },
+    startCfg(c) { pendingCfg = Object.assign(pendingCfg, c); gp = null; startRace(Object.assign({}, pendingCfg)); },
+    get stickers() { return [...stickers]; }, get trophies() { return trophies; }, dailyToday,
     give(it) { if (race && race.player) { race.player.item = it; race.player.itemCount = 1; race.player.roulette = 0; updateItemHUD(); } },
+    hitMe(kind) { if (race && race.player) hitKart(race.player, kind, null); },
     useNow(it) { if (race && race.player) { race.player.item = it; race.player.itemCount = 1; useItem(race.player, false); } },
     autopilot: false,
     simulate(sec, dtStep = 1 / 60) { let t = 0; while (t < sec) { step(dtStep); t += dtStep; if (state === 'results') break; } },

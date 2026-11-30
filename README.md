@@ -41,6 +41,15 @@ To publish it as a website, turn on **GitHub Pages** in this repo (Settings → 
 
 Controls: arrow keys or WASD to drive, Space or Shift to hop and drift, E, X, J, Ctrl or Enter to use an item, C to look behind, Esc or P to pause, M to mute. A gamepad and touch controls also work.
 
+**25 distinct stages.** Each track has its own road paint, curbs, walls, sky, time of day, roadside props, a comedy set-piece and extra obstacles (see `web/stages.js`). Examples: a Hachikō-style dog still waiting beside a vending-machine tower in Shibuya, bowing deer in Kyoto, a stinky-tofu cloud in Shilin, a "ppalli ppalli" sign in Seoul, a giant fines board in Chinatown, a hall of tissue-packet "choped" seats, and a videoke stage in Manila.
+
+**Replay features.**
+- **Trophies:** gold, silver and bronze for each cup and cc class, shown on the cup screen.
+- **Mirror mode:** unlocked by winning any gold cup.
+- **Time Trial ghost:** a see-through replay of your best run on each track.
+- **Daily Challenge:** the same track, racer and goal for everyone that day, with a streak counter.
+- **Sticker book:** 20 silly achievements, for example "Looked Both Ways (Eventually)" and "Kiasu Champion".
+
 ## Testing
 
 See `web/tools/README.md` for the automated playtest scripts (full race simulations on every track, menu and UI checks, mobile and performance checks).

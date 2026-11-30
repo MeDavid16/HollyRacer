@@ -266,6 +266,25 @@ body.touch #itembox{width:84px;height:84px;border-radius:18px}body.touch #itemIc
 .donate svg{width:20px;height:20px}
 .donate small{font-weight:700;opacity:.75}
 @media (max-width:820px){#tip{font-size:13px}#warn{top:30%}}
+.row3{grid-template-columns:repeat(3,1fr)!important}.row3 button small{opacity:.75;font-weight:700}
+.dailybtn{border-color:rgba(255,180,58,.6)!important;background:linear-gradient(90deg,rgba(120,60,10,.85),rgba(60,30,90,.85))!important}.dailybtn.done{opacity:.85}
+.tro{display:flex;gap:4px;justify-content:center;margin:4px 0}.tro i{font:800 10px/22px "M PLUS Rounded 1c",sans-serif;font-style:normal;width:30px;height:22px;border-radius:6px;background:rgba(255,255,255,.12);color:rgba(255,255,255,.45)}
+.tro i.gold{background:#f0c040;color:#3a2600}.tro i.silver{background:#d0d6e0;color:#2a2e38}.tro i.bronze{background:#c07a40;color:#2a1400}
+.seg.mir{margin-top:6px}.seg.mir .locked{opacity:.6;font-size:13px}
+.dailyres{margin:6px 0 10px;padding:8px 14px;border-radius:12px;font-weight:800}.dailyres.ok{background:rgba(40,160,90,.35)}.dailyres.no{background:rgba(255,255,255,.08)}
+.stickers{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;max-height:56vh;overflow:auto;padding:4px}
+.stk{display:flex;flex-direction:column;align-items:center;text-align:center;gap:4px;padding:10px 8px;border-radius:14px;background:rgba(255,255,255,.06);border:2px dashed rgba(255,255,255,.18)}
+.stk i{font:400 20px/56px "Dela Gothic One",sans-serif;font-style:normal;width:56px;height:56px;border-radius:50%;background:rgba(255,255,255,.1);color:rgba(255,255,255,.4)}
+.stk.on{border:2px solid var(--c);background:rgba(255,255,255,.1)}.stk.on i{background:var(--c);color:#fff;text-shadow:0 2px 0 rgba(0,0,0,.35);box-shadow:0 0 0 3px #fff,0 4px 10px rgba(0,0,0,.4);transform:rotate(-6deg)}
+.stk b{font-size:14px}.stk small{font-size:12px;opacity:.75}
+@media (max-height:620px){ .mainnav{gap:7px} .mainnav>button{padding:9px 16px} .mainnav>button b{font-size:19px} .row3 button{padding:8px 10px!important} .berrybar{margin-top:6px} }
+@media (max-height:520px){ .mainnav{gap:5px} .mainnav>button{padding:6px 14px!important;min-height:40px} .mainnav>button small{font-size:12px} .row3 button small{display:none} .dedic{display:none} }
+#menu{align-items:flex-start}#menu>*{margin-top:auto;margin-bottom:auto}
+@media (max-height:620px) and (min-width:640px){
+  .title{max-width:860px;display:grid;grid-template-columns:1fr 1.15fr;column-gap:26px;align-items:start}
+  .title>*{grid-column:1}.title>.mainnav{grid-column:2;grid-row:1/span 8}
+  .title .logo h1{font-size:46px}
+}
 </style>
 </head>
 <body>
@@ -299,6 +318,7 @@ body.touch #itembox{width:84px;height:84px;border-radius:18px}body.touch #itemIc
 <script src="kart2.js"></script>
 <script src="sky.js"></script>
 <script src="flyover.js"></script>
+<script src="stages.js"></script>
 <script src="game.js"></script>
 </body>
 </html>

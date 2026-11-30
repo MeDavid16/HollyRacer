@@ -17,3 +17,5 @@ python3 -m http.server 8765      # leave running in another terminal
 | `mobile.py` | Phone-sized viewport, touch controls |
 | `perf.py` | Draw calls, triangles, simulation cost per track |
 | `fly.py`, `view.py`, `title.py` | Screenshots (fly-over banners, sea/night views, title screen) |
+| `replay.py` | Daily Challenge, Time Trial ghost save and playback, Mirror race, a full GP for a trophy, sticker unlocks and menu screenshots |
+| `shots.py prefix 0,1,2` | Two in-race screenshots per track to `/tmp/prefix_<n>a/b.png` |
